@@ -289,6 +289,8 @@ enum DemoData {
             object = ["snapshots": history(days: Int(query(path)["days"] ?? "") ?? 90)]
         } else if path == "/accounts" {
             object = ["accounts": accounts]
+        } else if path == "/properties" {
+            object = ["properties": [Any]()]
         } else if path == "/insights/holdings" {
             object = holdings
         } else if path == "/insights/recurring" {

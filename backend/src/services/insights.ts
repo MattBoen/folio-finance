@@ -11,6 +11,7 @@ export interface InTxn {
   isPending: boolean;
   accountType: string;     // depository | credit | loan | investment | other
   accountName?: string;
+  accountId?: string;
 }
 
 export interface InAcct {

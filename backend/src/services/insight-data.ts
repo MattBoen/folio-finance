@@ -26,6 +26,7 @@ export async function loadInsightInputs(userId: string, now: string, lookbackDay
       isPending: transactions.isPending,
       accountType: accounts.type,
       accountName: accounts.name,
+      accountId: accounts.id,
     })
     .from(transactions)
     .innerJoin(accounts, eq(transactions.accountId, accounts.id))
@@ -49,6 +50,7 @@ export async function loadInsightInputs(userId: string, now: string, lookbackDay
     isPending: r.isPending,
     accountType: r.accountType,
     accountName: r.accountName,
+    accountId: r.accountId,
   }));
 
   const acctRows = await db

@@ -11,6 +11,9 @@ import { insightsRouter } from "./routes/insights.js";
 import { budgetsRouter } from "./routes/budgets.js";
 import { settingsRouter } from "./routes/settings.js";
 import { vehiclesRouter } from "./routes/vehicles.js";
+import { propertiesRouter } from "./routes/properties.js";
+import { scheduleRouter } from "./routes/schedule.js";
+import { ensureHomePriceIndex } from "./services/properties.js";
 import { accountRouter } from "./routes/account.js";
 import { legal } from "./routes/legal.js";
 import { askRouter } from "./routes/ask.js";
@@ -33,6 +36,8 @@ app.route("/insights", insightsRouter);
 app.route("/budgets", budgetsRouter);
 app.route("/settings", settingsRouter);
 app.route("/vehicles", vehiclesRouter);
+app.route("/properties", propertiesRouter);
+app.route("/schedule", scheduleRouter);
 app.route("/account", accountRouter);
 app.route("/ask", askRouter);
 app.route("/billing", billingRouter);
@@ -46,6 +51,8 @@ if (process.env.NODE_ENV !== "test") {
   serve({ fetch: app.fetch, port: PORT }, () => {
     console.log(`Server running on port ${PORT}`);
   });
+  // Home values follow FHFA's quarterly price index: load it if this server doesn't have the newest quarter yet.
+  setTimeout(() => void ensureHomePriceIndex(), 15_000);
 }
 
 export { app };

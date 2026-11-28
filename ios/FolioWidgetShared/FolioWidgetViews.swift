@@ -116,7 +116,7 @@ private func stamp(_ s: WidgetSnapshot) -> String { s.updated.formatted(date: .o
 struct SpendingWidget<Source: WidgetDataSource>: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.spending, provider: SnapshotProvider<Source>()) { entry in
-            WidgetSpendingView(entry: entry).containerBackground(for: .widget) { WidgetCanvas(glow: "34c759", glow2: "30b0c7") }
+            WidgetSpendingView(entry: entry).modifier(WidgetForcedScheme()).containerBackground(for: .widget) { WidgetCanvas(glow: "34c759", glow2: "30b0c7").modifier(WidgetForcedScheme()) }
         }
         .configurationDisplayName("Spending").description("This month's spending, your budget and the latest purchases.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
@@ -240,7 +240,7 @@ struct WidgetSpendingView: View {
 struct NetWorthWidget<Source: WidgetDataSource>: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.netWorth, provider: SnapshotProvider<Source>()) { entry in
-            WidgetNetWorthView(entry: entry).containerBackground(for: .widget) { WidgetCanvas(glow: "0a7aff", glow2: "5e5ce6") }
+            WidgetNetWorthView(entry: entry).modifier(WidgetForcedScheme()).containerBackground(for: .widget) { WidgetCanvas(glow: "0a7aff", glow2: "5e5ce6").modifier(WidgetForcedScheme()) }
         }
         .configurationDisplayName("Net worth").description("Your net worth, how it has moved and a 30-day trend.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
@@ -319,7 +319,7 @@ struct WidgetNetWorthView: View {
 struct InvestmentsWidget<Source: WidgetDataSource>: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.investments, provider: SnapshotProvider<Source>()) { entry in
-            WidgetInvestmentsView(entry: entry).containerBackground(for: .widget) { WidgetCanvas(glow: "af52de", glow2: "0a7aff") }
+            WidgetInvestmentsView(entry: entry).modifier(WidgetForcedScheme()).containerBackground(for: .widget) { WidgetCanvas(glow: "af52de", glow2: "0a7aff").modifier(WidgetForcedScheme()) }
         }
         .configurationDisplayName("Investments").description("What you have invested, how it's doing against the S&P 500 and each account.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])

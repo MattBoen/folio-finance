@@ -191,7 +191,8 @@ async function upsertTransactions(txns: Transaction[], userId: string): Promise<
       .onConflictDoUpdate({
         target: transactions.plaidTransactionId,
         set: {
-          amount: txn.amount.toString(),
+          // A purchase you split keeps your share; the bank's full price only replaces an unsplit amount.
+          amount: sql`case when ${transactions.splitOriginalAmount} is not null then ${transactions.amount} else excluded.amount end`,
           name: txn.name,
           merchantName: txn.merchant_name ?? null,
           isPending: txn.pending,

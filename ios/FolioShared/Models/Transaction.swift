@@ -13,6 +13,8 @@ struct Transaction: Identifiable, Codable, Sendable, Hashable {
     let note: String?
     let isPending: Bool
     let isExcluded: Bool
+    /// Why it was excluded (Folio Desktop only; the Mac keeps a reason for every excluded purchase).
+    let excludedReason: String?
     let lat: Double?
     let lon: Double?
     let place: String?
@@ -20,10 +22,20 @@ struct Transaction: Identifiable, Codable, Sendable, Hashable {
     let region: String?
     /// "online", "in store" or "other", as the bank reports it.
     let paymentChannel: String?
+    /// The full price when this purchase is split (then `amount` is your share). Nil when it isn't split.
+    let originalAmount: String?
+    /// Who paid the rest of a split, if you said.
+    let splitWith: String?
+    /// Folio Desktop only: 1 = your share of a split, 2 = the other person's share (its own excluded line).
+    let splitRole: Int?
+    /// Folio Desktop only: the Mac's guess for an uncategorized purchase.
+    let suggestedCategory: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, accountId, accountName, amount, date, name, userName, merchantName
-        case categoryName, note, isPending, isExcluded, lat, lon, place, city, region, paymentChannel
+        case categoryName, note, isPending, isExcluded, excludedReason, lat, lon, place, city, region, paymentChannel
+        case originalAmount, splitWith, suggestedCategory
+        case splitRole = "split"
     }
 
     init(from decoder: Decoder) throws {
@@ -40,12 +52,17 @@ struct Transaction: Identifiable, Codable, Sendable, Hashable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         isPending = try c.decodeIfPresent(Bool.self, forKey: .isPending) ?? false
         isExcluded = try c.decodeIfPresent(Bool.self, forKey: .isExcluded) ?? false
+        excludedReason = try c.decodeIfPresent(String.self, forKey: .excludedReason)
         lat = Self.flexibleDouble(c, .lat)
         lon = Self.flexibleDouble(c, .lon)
         place = try c.decodeIfPresent(String.self, forKey: .place)
         city = try c.decodeIfPresent(String.self, forKey: .city)
         region = try c.decodeIfPresent(String.self, forKey: .region)
         paymentChannel = try c.decodeIfPresent(String.self, forKey: .paymentChannel)
+        originalAmount = Self.flexibleDouble(c, .originalAmount).map { String(format: "%.2f", $0) }
+        splitWith = try c.decodeIfPresent(String.self, forKey: .splitWith)
+        splitRole = try? c.decodeIfPresent(Int.self, forKey: .splitRole)
+        suggestedCategory = try c.decodeIfPresent(String.self, forKey: .suggestedCategory)
     }
 
     /// The server sends coordinates as numeric strings (Postgres numeric) or numbers, or null.
@@ -78,6 +95,13 @@ struct Transaction: Identifiable, Codable, Sendable, Hashable {
     var merchantKey: String { displayName.trimmingCharacters(in: .whitespaces).lowercased() }
 
     var hasCoordinate: Bool { lat != nil && lon != nil }
+
+    /// Your share of a split purchase.
+    var isSplit: Bool { splitRole == 1 || (splitRole == nil && originalAmount != nil) }
+    /// The other person's share of a split (Folio Desktop shows it as its own crossed-out line).
+    var isOthersShare: Bool { splitRole == 2 }
+    /// What the bank charged in full: the original price when split, otherwise the amount.
+    var fullAmount: Double { abs(originalAmount.flatMap(Double.init) ?? doubleAmount) }
 
     var displayDate: String {
         let formatter = DateFormatter()

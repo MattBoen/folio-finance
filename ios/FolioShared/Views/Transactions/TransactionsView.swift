@@ -13,7 +13,10 @@ struct TransactionsView: View {
     @State private var error: String?
     @State private var searchText = ""
     @State private var showAdd = false
+    @State private var showWallet = false
     @State private var detail: Transaction?
+    /// Which row the open detail zooms out of (a transaction can be in Recent and in its day).
+    @State private var detailZoom = ""
     @Namespace private var zoom
     @State private var editing: Transaction?
     @State private var deleting: Transaction?
@@ -25,6 +28,15 @@ struct TransactionsView: View {
             $0.displayName.lowercased().contains(q) || $0.category.lowercased().contains(q)
                 || ($0.accountName?.lowercased().contains(q) ?? false)
         }
+    }
+
+    /// The 10 newest transactions that count, newest first. Excluded ones get their own list.
+    private var recent: [Transaction] {
+        Array(transactions.filter { !$0.isExcluded }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }.prefix(10))
+    }
+    /// The 10 newest excluded transactions, kept apart from the ones that count.
+    private var recentExcluded: [Transaction] {
+        Array(transactions.filter(\.isExcluded).sorted { ($0.date, $0.id) > ($1.date, $1.id) }.prefix(10))
     }
 
     private var grouped: [(key: String, value: [Transaction])] {
@@ -62,14 +74,21 @@ struct TransactionsView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
                     }
+                    #else
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showWallet = true } label: { Image(systemName: "wallet.pass") }.accessibilityLabel("Add from Wallet screenshots")
+                    }
                     #endif
                     if embedded { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() } }
                 }
             }
             .sheet(isPresented: $showAdd) { AddTransactionSheet { Task { await load() } } }
+            #if PERSONAL
+            .sheet(isPresented: $showWallet, onDismiss: { Task { await load() } }) { WalletImportSheet() }
+            #endif
             .sheet(item: $detail) { t in
                 TransactionDetailView(transaction: t, all: transactions) { Task { await load() } }
-                    .zoomed(from: t.id, in: zoom)
+                    .zoomed(from: detailZoom.isEmpty ? t.id : detailZoom, in: zoom)
             }
             .sheet(item: $editing) { t in
                 EditTransactionSheet(transaction: t) { Task { await load() } }
@@ -101,13 +120,15 @@ struct TransactionsView: View {
                 if !searchText.isEmpty && filtered.isEmpty {
                     EmptyStateCard(symbol: "magnifyingglass", title: "No matches", message: "Try a different merchant, category or account.")
                 }
+                if searchText.isEmpty && !recent.isEmpty { recentCard.flowIn() }
+                if searchText.isEmpty && !recentExcluded.isEmpty { recentExcludedCard.flowIn() }
                 ForEach(grouped, id: \.key) { date, txns in
                     VStack(spacing: 8) {
                         SectionTitle(dayHeader(date), trailing: dayTotal(txns))
                         Card(padding: 0) {
                             VStack(spacing: 0) {
                                 ForEach(txns) { txn in
-                                    Button { Haptic.tap(); detail = txn } label: {
+                                    Button { Haptic.tap(); detailZoom = txn.id; detail = txn } label: {
                                         TransactionRow(transaction: txn)
                                             .padding(.horizontal, 16).padding(.vertical, 10)
                                             .contentShape(Rectangle())
@@ -138,6 +159,16 @@ struct TransactionsView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
+    }
+
+    private var recentCard: some View {
+        RecentTransactionsCard(rows: recent, zoom: zoom) { t in detailZoom = RecentTransactionsCard.zoomID(t); detail = t }
+    }
+
+    private var recentExcludedCard: some View {
+        RecentTransactionsCard(rows: recentExcluded, title: "Recently excluded", trailing: "Last \(recentExcluded.count) · not counted", zoom: zoom) { t in
+            detailZoom = RecentTransactionsCard.zoomID(t); detail = t
+        }
     }
 
     /// Net of the day's counted transactions, shown quietly beside the day header.
@@ -192,6 +223,51 @@ private struct OptionalSearch: ViewModifier {
     }
 }
 
+// MARK: - Recent transactions
+
+/// The newest transactions in one card, each opening its detail. Used on Transactions and on Spending.
+struct RecentTransactionsCard: View {
+    let rows: [Transaction]
+    var title = "Recent transactions"
+    var trailing: String? = nil
+    let zoom: Namespace.ID
+    var onTap: (Transaction) -> Void
+
+    /// Rows here zoom from their own spot, apart from the same transaction elsewhere on the page.
+    static func zoomID(_ t: Transaction) -> String { "recent-\(t.id)" }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            SectionTitle(title, trailing: trailing ?? "Last \(rows.count)")
+            Card(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(rows) { txn in
+                        Button { Haptic.tap(); onTap(txn) } label: {
+                            VStack(alignment: .leading, spacing: 0) {
+                                TransactionRow(transaction: txn)
+                                Text(relativeDay(txn.date)).font(.caption2).foregroundStyle(.tertiary).padding(.leading, 50)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableRowStyle())
+                        .zoomSource(Self.zoomID(txn), in: zoom)
+                        if txn.id != rows.last?.id { Divider().padding(.leading, 66) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// "Today", "Yesterday", or "Mon, Nov 24".
+    private func relativeDay(_ s: String) -> String {
+        guard let d = parseDay(s) else { return s }
+        if Calendar.current.isDateInToday(d) { return "Today" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday" }
+        return d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+}
+
 // MARK: - Row
 
 /// A subtle press highlight for rows inside a card.
@@ -219,6 +295,7 @@ struct TransactionRow: View {
                         .lineLimit(1)
                     if transaction.isPending { Text("Pending").foregroundStyle(.orange) }
                     if transaction.isExcluded { Text("Excluded").foregroundStyle(.orange) }
+                    if transaction.isSplit { Text("Split").foregroundStyle(.blue) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }

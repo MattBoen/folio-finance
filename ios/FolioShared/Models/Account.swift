@@ -14,6 +14,8 @@ struct Account: Identifiable, Codable, Sendable {
     let isHidden: Bool
     let institutionName: String?
     let plaidItemId: String?
+    /// Folio Desktop: whether this account counts toward net cash (the Mac keeps the switch). Nil in Folio.
+    let inNetCash: Bool?
 
     enum AccountType: String, Codable, Sendable {
         case depository
@@ -49,6 +51,14 @@ struct Account: Identifiable, Codable, Sendable {
             let s = (subtype ?? "").lowercased()
             return (s.contains("sav") || s == "cd" || s.contains("money market")) ? .savings : .cash
         }
+    }
+
+    /// Icon for this account: a house for a home or mortgage, a watch for a watch, otherwise the group's icon.
+    var symbol: String {
+        let s = (subtype ?? "").lowercased()
+        if group == .other { return s == "home" ? "house.fill" : s == "watch" ? "clock.fill" : s == "item" ? "shippingbox.fill" : AccountGroup.other.symbol }
+        if group == .loans && s == "mortgage" { return "house.fill" }
+        return group.symbol
     }
 
     var typeLabel: String {

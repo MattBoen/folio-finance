@@ -188,12 +188,39 @@ extension Endpoint {
 
     /// Only the fields that are passed change; an empty name or note clears it.
     /// `applyToSimilar` also files every other transaction with the same merchant name under the new category.
-    static func updateTransaction(id: String, userName: String?, note: String?, category: String?, applyToSimilar: Bool? = nil) -> Endpoint {
-        struct Body: Encodable { let userName: String?; let note: String?; let category: String?; let applyToSimilar: Bool? }
-        return .patch("/transactions/\(id)", body: Body(userName: userName, note: note, category: category, applyToSimilar: applyToSimilar))
+    /// `isExcluded`, `excludedReason` and `amount` are only sent by Folio Desktop (its Mac keeps a reason and lets you fix the amount).
+    static func updateTransaction(id: String, userName: String?, note: String?, category: String?, applyToSimilar: Bool? = nil,
+                                  isExcluded: Bool? = nil, excludedReason: String? = nil, amount: Double? = nil) -> Endpoint {
+        struct Body: Encodable {
+            let userName: String?; let note: String?; let category: String?; let applyToSimilar: Bool?
+            let isExcluded: Bool?; let excludedReason: String?; let amount: Double?
+        }
+        return .patch("/transactions/\(id)", body: Body(userName: userName, note: note, category: category, applyToSimilar: applyToSimilar,
+                                                       isExcluded: isExcluded, excludedReason: excludedReason, amount: amount))
     }
 
+    /// The reasons you can give for leaving a purchase out of spending (Folio Desktop: the Mac's own list).
+    static var excludeReasons: Endpoint { .get("/transactions/reasons") }
+
     static func deleteTransaction(id: String) -> Endpoint { .delete("/transactions/\(id)") }
+
+    /// Folio Desktop: switch accounts in or out of net cash. { accountId: true/false }
+    static func setNetCash(_ accounts: [String: Bool]) -> Endpoint {
+        struct Body: Encodable { let accounts: [String: Bool] }
+        return .put("/accounts/net-cash", body: Body(accounts: accounts))
+    }
+
+    /// Split a purchase: `mine` is your share in dollars (the rest is someone else's). Splitting again changes the split.
+    static func splitTransaction(id: String, mine: Double, who: String?) -> Endpoint {
+        struct Body: Encodable { let mine: Double; let who: String? }
+        return .post("/transactions/\(id)/split", body: Body(mine: (mine * 100).rounded() / 100, who: who))
+    }
+
+    /// Undo a split: back to the full price.
+    static func unsplitTransaction(id: String) -> Endpoint {
+        struct Empty: Encodable {}
+        return .post("/transactions/\(id)/unsplit", body: Empty())
+    }
 
     static func spendingSummary(from: String, to: String) -> Endpoint {
         .get("/transactions/spending/summary?from=\(from)&to=\(to)")

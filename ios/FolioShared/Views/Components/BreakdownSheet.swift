@@ -113,16 +113,34 @@ struct BreakdownRowView: View {
 struct TileButton<Content: View>: View {
     /// When set, the screen this tile opens zooms out of it (see ZoomTransition.swift).
     var zoom: AnyHashable? = nil
+    /// A softer press (barely shrinks, no bounce) for small tiles that open a normal sheet.
+    var gentle = false
     var action: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var tick = 0
     @Environment(\.zoomNamespace) private var ns
 
     var body: some View {
-        let button = Button { tick += 1; action() } label: { content() }
-            .buttonStyle(PressableCardStyle())
-            .sensoryFeedback(.selection, trigger: tick)
-        if let zoom, let ns { button.zoomSource(zoom, in: ns) } else { button }
+        if gentle {
+            Button { tick += 1; action() } label: { content() }
+                .buttonStyle(GentlePressStyle())
+                .sensoryFeedback(.selection, trigger: tick)
+        } else {
+            let button = Button { tick += 1; action() } label: { content() }
+                .buttonStyle(PressableCardStyle())
+                .sensoryFeedback(.selection, trigger: tick)
+            if let zoom, let ns { button.zoomSource(zoom, in: ns) } else { button }
+        }
+    }
+}
+
+/// Press feedback that stays calm: a tiny, smooth shrink and nothing that springs back.
+struct GentlePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(.smooth(duration: 0.16), value: configuration.isPressed)
     }
 }
 

@@ -25,6 +25,9 @@ struct BillsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     if let error { ErrorBanner(message: error) { Task { await load() } } }
+                    #if !PERSONAL
+                    if loaded { ScheduleLinkCard().flowIn(0) }
+                    #endif
                     if loaded && items.isEmpty {
                         EmptyStateCard(
                             symbol: "calendar.badge.clock",

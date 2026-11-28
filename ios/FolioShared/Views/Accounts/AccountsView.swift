@@ -14,6 +14,7 @@ struct AccountsView: View {
     @State private var showAdd = false
     @State private var showConnect = false
     @State private var showCar = false
+    @State private var addProperty: String?
     @State private var editing: Account?
     @State private var deleting: Account?
     @State private var summaryGroup: AccountGroup?
@@ -97,6 +98,8 @@ struct AccountsView: View {
                         Button { showAdd = true } label: { Label("Add account", systemImage: "plus") }
                         Button { showConnect = true } label: { Label("Connect a bank", systemImage: "link") }
                         Button { showCar = true } label: { Label("Add a car", systemImage: "car.fill") }
+                        Button { addProperty = "home" } label: { Label("Add a home", systemImage: "house.fill") }
+                        Button { addProperty = "watch" } label: { Label("Add a watch or other item", systemImage: "clock.fill") }
                     } label: {
                         Image(systemName: "plus").accessibilityLabel("Add")
                     }
@@ -123,6 +126,11 @@ struct AccountsView: View {
                 Text("Its accounts and their history are removed from Folio, and Folio stops receiving data from this bank.")
             }
             .sheet(isPresented: $showCar, onDismiss: { Task { await load() } }) { AddCarSheet { Task { await load() } } }
+            #if !PERSONAL
+            .sheet(item: Binding(get: { addProperty.map(KindTag.init) }, set: { addProperty = $0?.id })) { k in
+                PropertyFormSheet(startKind: k.id) { _ in Task { await load() } }
+            }
+            #endif
             .sheet(item: $editing) { a in AccountEditSheet(account: a) { Task { await load() } } }
             .onReceive(NotificationCenter.default.publisher(for: .accountsChanged)) { _ in Task { await load() } }
             .sheet(item: $summaryGroup) { g in groupSheet(g) }
@@ -137,7 +145,13 @@ struct AccountsView: View {
             } message: {
                 Text("It will be removed from your net worth.")
             }
-            .navigationDestination(for: Account.self) { AccountTransactionsView(account: $0) }
+            .navigationDestination(for: Account.self) { a in
+                #if PERSONAL
+                AccountOrAssetView(account: a) // a car or watch opens its value screen; everything else its transactions
+                #else
+                AccountDestination(account: a) // a home, watch or item opens its value screen; a mortgage opens its home
+                #endif
+            }
     }
 
     private func groupTotal(_ g: AccountGroup) -> Double {
@@ -390,7 +404,7 @@ struct AccountRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: account.group.symbol, color: account.group.color, size: 34)
+            IconBadge(symbol: account.symbol, color: account.group.color, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.name).font(.body).lineLimit(1)
                 Text([account.institutionName, account.mask.map { "•••• \($0)" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? account.typeLabel)
@@ -445,7 +459,7 @@ struct AccountTransactionsView: View {
             List {
                 Section {
                     HStack(spacing: 12) {
-                        IconBadge(symbol: account.group.symbol, color: account.group.color, size: 44)
+                        IconBadge(symbol: account.symbol, color: account.group.color, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title.isEmpty ? account.name : title).font(.headline).lineLimit(1)
                             Text((shown.isLiability ? "−" : "") + money(shown.currentBalance, cents: true))
@@ -774,6 +788,9 @@ struct EditAccountSheet: View {
 
 // Catch-all decodable for endpoints whose response body we ignore
 struct AnyDecodable: Decodable, Sendable {}
+
+/// Lets a plain string drive `.sheet(item:)`.
+struct KindTag: Identifiable { let id: String }
 
 extension Notification.Name {
     /// Posted after any change to accounts, so every screen showing them reloads.

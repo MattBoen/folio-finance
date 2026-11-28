@@ -64,7 +64,7 @@ export function nextDue(last: string, freq: BillFrequency, now: string): string 
 }
 
 /** Every date a bill falls on from `from` to `to`, for weekly-type bills that land more than once. */
-function occurrences(last: string, freq: BillFrequency, from: string, to: string): string[] {
+export function occurrences(last: string, freq: BillFrequency, from: string, to: string): string[] {
   const out: string[] = [];
   let d = nextDue(last, freq, from);
   for (let i = 0; i < 12 && d <= to; i++) {

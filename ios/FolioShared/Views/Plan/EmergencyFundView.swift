@@ -37,17 +37,16 @@ struct EmergencyFundView: View {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
                         if let fund {
-                            headline(fund).entrance(0)
-                            accountsCard(fund).entrance(1)
-                            basisCard(fund).entrance(2)
+                            headline(fund).transition(.opacity)
+                            accountsCard(fund).transition(.opacity)
+                            basisCard(fund).transition(.opacity)
                             footer(fund)
                         } else {
                             ProgressView().controlSize(.large).padding(.top, 80)
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)
-                    .animation(Motion.spring, value: fund?.months)
-                    .animation(Motion.spring, value: sorting)
+                    .animation(.smooth(duration: 0.25), value: sorting)
                 }
             }
             .navigationTitle("Emergency fund")
@@ -57,7 +56,7 @@ struct EmergencyFundView: View {
                 Button("Sort again") { Task { await reset() } }
             } message: { Text("Your own choices are cleared and Folio decides again from scratch. You can still change anything after.") }
         }
-        .task { await load() }
+        .task { try? await Task.sleep(for: .milliseconds(280)); await load() }
     }
 
     // MARK: Pieces
@@ -225,7 +224,7 @@ struct EmergencyFundView: View {
         error = nil
         do {
             let f: EmergencyFund = try await auth.withFreshToken(.emergencyFund)
-            withAnimation(Motion.spring) { fund = f }
+            withAnimation(.easeOut(duration: 0.22)) { fund = f }
             if f.canSort { await sort() }
         } catch APIError.server(404, _) {
             self.error = "This screen needs the newest Folio server. It works as soon as that update is live."

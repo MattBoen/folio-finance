@@ -20,6 +20,7 @@ struct SpendingView: View {
     @State private var error: String?
     @State private var selected: String?
     @State private var showAdd = false
+    @State private var showWallet = false
     @State private var detail: Transaction?
     @State private var sheet: SpendSheet?
     @Namespace private var zoom
@@ -28,8 +29,27 @@ struct SpendingView: View {
     @State private var budgetsLoaded = false
     @State private var suggestions: [Insights.BudgetItem] = []
     @State private var budgetDraft: BudgetDraft?
+    @State private var accounts: [Account] = []
+    @State private var accountsLoaded = false
+    /// Switches flipped on this screen, shown right away while they save.
+    @State private var ncFlipped: [String: Bool] = [:]
+    /// Folio keeps the net cash switches on this phone (account ids switched off).
+    @AppStorage("netCashOff") private var netCashOff = ""
+    /// Your newest transactions overall, for "Recent transactions" while you're on this month.
+    @State private var latest: [Transaction] = []
+    @State private var showAllExcluded = false
+    /// Which row the open detail zooms out of (a transaction can be in Recent and in its category).
+    @State private var detailZoom = ""
+    /// Purchases from the last 60 days with no category, and the prompt that sorts them.
+    @State private var uncategorized: [Transaction] = []
+    @State private var sortBatch: SortBatch?
 
-    enum SpendSheet: String, Identifiable { case spent, income, saved, budget; var id: String { rawValue } }
+    struct SortBatch: Identifiable {
+        let id = UUID()
+        let items: [Transaction]
+    }
+
+    enum SpendSheet: String, Identifiable { case spent, budget, netCash; var id: String { rawValue } }
 
     /// The lines the budget editor opens with.
     struct BudgetDraft: Identifiable {
@@ -57,14 +77,12 @@ struct SpendingView: View {
     }
 
     private var expenses: [Transaction] { transactions.filter { $0.isDebit && Self.countsAsSpending($0) } }
-    private var incomes: [Transaction] { transactions.filter { !$0.isDebit && Self.countsAsSpending($0) } }
     /// Out-of-pocket purchases the customer excluded: still shown, crossed out, and left out of every total.
     private var excludedRows: [Transaction] {
         transactions.filter { $0.isDebit && $0.isExcluded && !$0.category.lowercased().contains("transfer") }.sorted { $0.date > $1.date }
     }
 
     private var spent: Double { expenses.reduce(0) { $0 + $1.doubleAmount } }
-    private var earned: Double { incomes.reduce(0) { $0 + abs($1.doubleAmount) } }
 
     private var slices: [Slice] {
         Dictionary(grouping: expenses, by: \.category)
@@ -149,6 +167,9 @@ struct SpendingView: View {
         }
         .task(id: month) { await load() }
         .task { await loadBudget() }
+        .task { await loadAccounts() }
+        .task { await loadLatest() }
+        .task { await checkUncategorized(prompt: true) }
         .onReceive(NotificationCenter.default.publisher(for: .budgetsChanged)) { _ in Task { await loadBudget() } }
     }
 
@@ -158,10 +179,12 @@ struct SpendingView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         monthPicker
+                        if !uncategorized.isEmpty { sortCard.transition(.opacity.combined(with: .scale(scale: 0.97))) }
                         if let error { ErrorBanner(message: error) { Task { await reloadAll() } } }
                         if loaded && expenses.isEmpty && error == nil {
                             // Early in a month there's no spending yet, but your budget still matters most.
                             if hasBudget { budgetCard.flowIn(0) }
+                            if hasNetCash { netCashCard.flowIn(0) }
                             EmptyStateCard(
                                 symbol: "chart.pie",
                                 title: isCurrentMonth ? "Nothing spent yet" : "No spending this month",
@@ -175,15 +198,18 @@ struct SpendingView: View {
                             .buttonStyle(.borderedProminent).controlSize(.large)
                             #endif
                             if !hasBudget && isCurrentMonth && budgetsLoaded { budgetSetupCard }
+                            if !recentRows.isEmpty { recentCard.flowIn() }
+                            if !excludedShown.isEmpty { excludedCard.flowIn() }
                         } else if !expenses.isEmpty {
                             TileButton(zoom: SpendSheet.spent.id) { sheet = .spent } content: { donutCard }.flowIn(0)
                             if hasBudget { budgetCard.flowIn(1) }
-                            statsCard.flowIn(1)
+                            if hasNetCash { netCashCard.flowIn(1) }
                             categoriesCard
                             if !hasBudget && isCurrentMonth && budgetsLoaded { budgetSetupCard.flowIn() }
                             AskFolioButton(title: "Ask Folio where my money went", question: "Where is my money going this month compared with usual, and where could I realistically cut back?")
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            if !excludedRows.isEmpty { excludedCard.flowIn() }
+                            if !recentRows.isEmpty { recentCard.flowIn() }
+                            if !excludedShown.isEmpty { excludedCard.flowIn() }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -200,16 +226,28 @@ struct SpendingView: View {
                         Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
                     }
                 }
+                #else
+                if !embedded || active {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showWallet = true } label: { Image(systemName: "wallet.pass") }.accessibilityLabel("Add from Wallet screenshots")
+                    }
+                }
                 #endif
                 if !embedded || active { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() } }
             }
             .sheet(isPresented: $showAdd) { AddTransactionSheet { Task { await reloadAll() } } }
+            #if PERSONAL
+            .sheet(isPresented: $showWallet, onDismiss: { Task { await reloadAll() } }) { WalletImportSheet() }
+            #endif
             .environment(\.zoomNamespace, zoom)
             .sheet(item: $detail) { t in
                 TransactionDetailView(transaction: t, all: transactions) { Task { await reloadAll() } }
-                    .zoomed(from: t.id, in: zoom)
+                    .zoomed(from: detailZoom.isEmpty ? t.id : detailZoom, in: zoom)
             }
             .sheet(item: $sheet) { kind in summarySheet(kind).zoomed(from: kind.id, in: zoom) }
+            .sheet(item: $sortBatch) { b in
+                CategorizeSheet(items: b.items) { Task { await reloadAll() } }
+            }
             .sheet(item: $budgetDraft) { d in
                 EditBudgetSheet(lines: d.lines, suggestions: suggestions) {
                     NotificationCenter.default.post(name: .budgetsChanged, object: nil)
@@ -232,32 +270,36 @@ struct SpendingView: View {
         .padding(.horizontal, 4)
     }
 
-    /// Excluded purchases, as one gray slice on the wheel. Shown so you can see them, never counted in "Spent".
+    /// Excluded purchases: still drawn on the wheel, as the thin dark arc outside their category (same as the Mac), never counted in "Spent".
     private var excludedTotal: Double { excludedRows.reduce(0) { $0 + $1.doubleAmount } }
-    private static let excludedID = "Excluded"
+
+    /// Every category's full cost (what you kept plus what you excluded), with how much of it was yours. Drives the wheel.
+    private var wheelSlices: [SpendWheel.Slice] {
+        let all = expenses + excludedRows
+        return Dictionary(grouping: all, by: \.category)
+            .map { name, rows in
+                SpendWheel.Slice(id: name,
+                                 total: rows.reduce(0) { $0 + $1.doubleAmount },
+                                 mine: rows.filter { !$0.isExcluded }.reduce(0) { $0 + $1.doubleAmount },
+                                 color: Categories.style(name).color)
+            }
+            .filter { $0.total > 0 }
+            .sorted { $0.total > $1.total }
+    }
 
     private var donutCard: some View {
-        let list = slices + (excludedTotal > 0 ? [Slice(id: Self.excludedID, value: excludedTotal, color: Color.gray.opacity(0.45), symbol: "eye.slash")] : [])
+        let list = wheelSlices
         let total = max(spent, 0.01)
         let focus = list.first { $0.id == selected }
+        // "$X of your $Y total was excluded", for the whole month or just the slice you picked.
+        let excl = focus.map { $0.total - $0.mine } ?? excludedTotal
+        let whole = focus?.total ?? (spent + excludedTotal)
         return Card {
             VStack(spacing: 14) {
-                Chart(list) { s in
-                    // The chosen slice steps out a little; the rest dim.
-                    SectorMark(angle: .value("Spent", s.value),
-                               innerRadius: .ratio(focus?.id == s.id ? 0.62 : 0.66),
-                               outerRadius: .ratio(focus?.id == s.id ? 1.0 : 0.94),
-                               angularInset: 1.5)
-                        .cornerRadius(6)
-                        .foregroundStyle(s.color)
-                        .opacity(focus == nil || focus?.id == s.id ? 1 : 0.28)
-                }
-                .chartLegend(.hidden)
-                // A new month (or a different set of categories) gets a fresh chart. Letting Charts morph one
-                // set of slices into another divides by zero inside Apple's code and crashes the app.
+                SpendWheel(slices: list, selected: selected, showsCenter: false)
+                // A new month (or a different set of categories) gets a fresh chart.
                 .id(chartKey(list))
                 .frame(height: 220)
-                .animation(Motion.bouncy, value: selected)
                 .scaleEffect(donutIn ? 1 : 0.7)
                 .rotationEffect(.degrees(donutIn ? 0 : -110))
                 .opacity(donutIn ? 1 : 0)
@@ -272,22 +314,26 @@ struct SpendingView: View {
                     VStack(spacing: 2) {
                         Text(focus?.id ?? "Spent")
                             .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                        CountUpText(value: focus?.value ?? spent)
+                        CountUpText(value: focus?.mine ?? spent)
                             .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
                             .sensitive()
                         if let focus {
-                            Text(focus.id == Self.excludedID ? "not counted" : "\(Int((focus.value / total * 100).rounded()))% of spending")
+                            Text("\(Int((focus.mine / total * 100).rounded()))% of spending")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .allowsHitTesting(false)
                     .animation(.snappy, value: selected)
                 }
-                if focus == nil, excludedTotal > 0 {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color.gray.opacity(0.45)).frame(width: 8, height: 8)
-                        CountingText("\(money(excludedTotal)) excluded, not counted in Spent")
+                if excl > 0.005 {
+                    HStack(spacing: 8) {
+                        // The little dark arc, so the legend matches the wheel.
+                        Capsule().fill(Color.primary.opacity(0.72)).frame(width: 16, height: 4)
+                        Text("\(money(excl)) of your \(money(whole)) \(focus.map { "\($0.id) " } ?? "")total was excluded")
                             .font(.caption).foregroundStyle(.secondary).sensitive()
+                            .multilineTextAlignment(.leading)
                     }
+                    .animation(.snappy, value: selected)
                 }
                 if focus == nil, previousSpent > 0 {
                     let change = (spent - previousSpent) / previousSpent
@@ -303,7 +349,7 @@ struct SpendingView: View {
         }
     }
 
-    private func chartKey(_ list: [Slice]) -> String {
+    private func chartKey(_ list: [SpendWheel.Slice]) -> String {
         "\(month.timeIntervalSince1970)|" + list.map(\.id).joined(separator: ",")
     }
 
@@ -388,33 +434,143 @@ struct SpendingView: View {
         }
     }
 
-    /// Income and what was left. "Spent" is already the big number in the chart, so it isn't repeated here.
-    private var statsCard: some View {
-        let net = earned - spent
-        return Card {
-            HStack(alignment: .top) {
-                statButton("Income", earned, Color.up, .income)
-                Divider().frame(height: 34)
-                statButton(net >= 0 ? "Saved" : "Overspent", abs(net), net >= 0 ? Color.up : Color.down, .saved)
+    // MARK: Net cash
+
+    /// Checking and savings (what you could spend today), the same accounts the Net cash widget uses.
+    private var cashAccounts: [Account] {
+        accounts.filter { $0.group == .cash || $0.group == .savings }.sorted { $0.currentBalance > $1.currentBalance }
+    }
+    private var cardAccounts: [Account] {
+        accounts.filter { $0.group == .credit }.sorted { $0.currentBalance > $1.currentBalance }
+    }
+    private func sum(_ list: [Account]) -> Double { list.filter(counts).reduce(0) { $0 + NSDecimalNumber(decimal: $1.currentBalance).doubleValue } }
+    private var cashTotal: Double { sum(cashAccounts) }
+    private var cardsOwed: Double { sum(cardAccounts) }
+
+    /// Whether an account is switched on for net cash. Folio Desktop: the Mac's switch (same on both). Folio: kept on this phone.
+    private func counts(_ a: Account) -> Bool {
+        if let flipped = ncFlipped[a.id] { return flipped }
+        #if PERSONAL
+        return a.inNetCash ?? true
+        #else
+        return !netCashOff.split(separator: ",").contains { String($0) == a.id }
+        #endif
+    }
+
+    private func setCounts(_ a: Account, _ on: Bool) {
+        withAnimation(.smooth) { ncFlipped[a.id] = on }
+        #if PERSONAL
+        Task { let _: AnyDecodable? = try? await auth.withFreshToken(.setNetCash([a.id: on])) }
+        #else
+        var off = Set(netCashOff.split(separator: ",").map(String.init))
+        if on { off.remove(a.id) } else { off.insert(a.id) }
+        netCashOff = off.sorted().joined(separator: ",")
+        #endif
+    }
+    private var netCash: Double { cashTotal - cardsOwed }
+    private var hasNetCash: Bool { !cashAccounts.isEmpty || !cardAccounts.isEmpty }
+
+    /// What's really yours to spend right now: cash and savings once every card is paid off. Tap for each account.
+    private var netCashCard: some View {
+        TileButton(zoom: SpendSheet.netCash.id) { sheet = .netCash } content: {
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 4) {
+                        Text("Net cash").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                        Spacer()
+                        Text("Today").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    CountingText((netCash < 0 ? "−" : "") + money(abs(netCash)))
+                        .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(netCash < 0 ? Color.down : .primary)
+                        .contentTransition(.numericText())
+                        .sensitive()
+                    HStack(spacing: 14) {
+                        Label { CountingText(money(cashTotal)).sensitive() } icon: { Image(systemName: AccountGroup.cash.symbol).foregroundStyle(AccountGroup.cash.color) }
+                        Label { CountingText("−" + money(cardsOwed)).sensitive() } icon: { Image(systemName: AccountGroup.credit.symbol).foregroundStyle(AccountGroup.credit.color) }
+                    }
+                    .font(.caption.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
+                    // Cash vs. what's owed on cards, as one bar: the blue part is what's left once cards are paid.
+                    let whole = max(cashTotal, cardsOwed, 1)
+                    ProgressBar(fraction: max(0, netCash) / whole, color: netCash >= 0 ? AccountGroup.cash.color : Color.down)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
         }
     }
 
-    private func statButton(_ label: String, _ value: Double, _ color: Color, _ kind: SpendSheet) -> some View {
-        TileButton(zoom: kind.id) { sheet = kind } content: {
-            VStack(spacing: 3) {
-                CountingText(money(value)).font(.title3.bold()).monospacedDigit().foregroundStyle(color)
-                    .minimumScaleFactor(0.7).lineLimit(1).sensitive()
-                    .contentTransition(.numericText())
-                    .animation(.smooth, value: value)
-                HStack(spacing: 3) {
-                    Text(label).font(.caption).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+    private var netCashSheet: some View {
+        BreakdownSheet(
+            title: "Net cash", headline: (netCash < 0 ? "−" : "") + money(abs(netCash)),
+            caption: netCash >= 0 ? "Left in cash if you paid off every card today" : "Your cards owe more than you have in cash",
+            tone: .spending,
+            footnote: "Checking and savings minus what's owed on credit cards. Switch an account off to leave it out\(isPersonal ? "; your Mac uses the same switches." : ".")"
+        ) {
+            VStack(spacing: 14) {
+                Card(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(netCashSummary) { row in
+                            BreakdownRowView(row: row)
+                            if row.id != netCashSummary.last?.id { Divider().padding(.leading, 62) }
+                        }
+                    }
+                }
+                if !cashAccounts.isEmpty { switchList("Cash and savings", cashAccounts, owed: false) }
+                if !cardAccounts.isEmpty { switchList("Credit cards", cardAccounts, owed: true) }
+            }
+        }
+    }
+
+    private var isPersonal: Bool {
+        #if PERSONAL
+        true
+        #else
+        false
+        #endif
+    }
+
+    private var netCashSummary: [BreakdownRow] {
+        [
+                BreakdownRow(symbol: AccountGroup.cash.symbol, color: AccountGroup.cash.color, title: "Cash and savings", value: money(cashTotal),
+                             fraction: cashTotal / max(cashTotal, cardsOwed, 1)),
+                BreakdownRow(symbol: AccountGroup.credit.symbol, color: AccountGroup.credit.color, title: "Credit card balances", value: "−" + money(cardsOwed),
+                             fraction: cardsOwed / max(cashTotal, cardsOwed, 1), valueColor: cardsOwed > 0 ? Color.down : nil),
+                BreakdownRow(symbol: netCash >= 0 ? "equal.circle.fill" : "exclamationmark.triangle.fill", color: netCash >= 0 ? .green : .orange,
+                             title: "Net cash", value: (netCash < 0 ? "−" : "") + money(abs(netCash)), valueColor: netCash >= 0 ? Color.up : Color.down),
+        ]
+    }
+
+    /// Each account with its balance and an on/off switch for whether it counts.
+    private func switchList(_ title: String, _ list: [Account], owed: Bool) -> some View {
+        VStack(spacing: 8) {
+            SectionTitle(title, trailing: "Counts")
+            Card(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(list) { a in
+                        let on = counts(a)
+                        let v = NSDecimalNumber(decimal: a.currentBalance).doubleValue
+                        HStack(spacing: 12) {
+                            IconBadge(symbol: a.group.symbol, color: a.group.color, size: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.name).font(.body).lineLimit(1)
+                                Text((owed ? "−" : "") + money(abs(v), cents: true)).font(.caption).monospacedDigit()
+                                    .foregroundStyle(owed && on ? Color.down : .secondary).sensitive()
+                            }
+                            Spacer(minLength: 8)
+                            Toggle("Count \(a.name)", isOn: Binding(get: { on }, set: { setCounts(a, $0) }))
+                                .labelsHidden().tint(.green)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .opacity(on ? 1 : 0.5)
+                        .animation(.smooth, value: on)
+                        if a.id != list.last?.id { Divider().padding(.leading, 62) }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
         }
+        .sensoryFeedback(.selection, trigger: ncFlipped)
     }
 
     // MARK: Summary sheets
@@ -428,6 +584,8 @@ struct SpendingView: View {
     @ViewBuilder private func summarySheet(_ kind: SpendSheet) -> some View {
         let monthName = month.formatted(.dateTime.month(.wide))
         switch kind {
+        case .netCash:
+            netCashSheet
         case .budget:
             BudgetBreakdown(budgets: budgetLines, month: month) { handOffToEditor() }
         case .spent:
@@ -444,34 +602,6 @@ struct SpendingView: View {
                                  value: money(s.value), fraction: s.value / max(spent, 1))
                 })],
                 footnote: "Transfers and excluded transactions aren't counted."
-            )
-        case .income:
-            let groups = Dictionary(grouping: incomes, by: \.displayName)
-                .map { (name: $0.key, rows: $0.value, total: $0.value.reduce(0) { $0 + abs($1.doubleAmount) }) }
-                .sorted { $0.total > $1.total }
-            BreakdownSheet(
-                title: "Income in \(monthName)", headline: money(earned),
-                caption: "\(incomes.count) deposit\(incomes.count == 1 ? "" : "s")", tone: .spending,
-                sections: [BreakdownSection(title: "By source", rows: groups.map { g in
-                    BreakdownRow(symbol: "arrow.down.circle.fill", color: .green, title: g.name,
-                                 subtitle: "\(g.rows.count) deposit\(g.rows.count == 1 ? "" : "s")",
-                                 value: money(g.total), fraction: g.total / max(earned, 1))
-                })],
-                footnote: "Your usual monthly income, and how it's worked out, is under Money health on Overview."
-            )
-        case .saved:
-            let net = earned - spent
-            let rate = earned > 0 ? Int((net / earned * 100).rounded()) : nil
-            BreakdownSheet(
-                title: net >= 0 ? "Saved in \(monthName)" : "Overspent in \(monthName)", headline: money(abs(net)),
-                caption: rate.map { net >= 0 ? "\($0)% of your income" : "Spending is above income by \(abs($0))%" }, tone: .spending,
-                sections: [BreakdownSection(rows: [
-                    BreakdownRow(symbol: "arrow.down.circle.fill", color: .green, title: "Income", value: money(earned), fraction: earned / max(earned, spent, 1)),
-                    BreakdownRow(symbol: "creditcard.fill", color: Color(hex: 0x5E5CE6), title: "Spent", value: money(spent), fraction: spent / max(earned, spent, 1)),
-                    BreakdownRow(symbol: net >= 0 ? "leaf.fill" : "exclamationmark.triangle.fill", color: net >= 0 ? .green : .orange,
-                                 title: net >= 0 ? "Left over" : "Over by", value: money(abs(net)), valueColor: net >= 0 ? Color.up : Color.down),
-                ])],
-                footnote: "Savings rate is what's left after spending, as a share of income. Many people aim for 15% or more."
             )
         }
     }
@@ -583,7 +713,7 @@ struct SpendingView: View {
 
             ForEach(shown) { t in
                 Divider().padding(.leading, 16)
-                Button { Haptic.tap(); detail = t } label: {
+                Button { Haptic.tap(); detailZoom = t.id; detail = t } label: {
                     HStack(spacing: 10) {
                         Text(parseDay(t.date)?.formatted(.dateTime.month(.abbreviated).day()) ?? t.date)
                             .font(.caption).foregroundStyle(.secondary)
@@ -625,20 +755,45 @@ struct SpendingView: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
+    /// Where the recent lists come from: the latest overall on this month, or the month itself on an earlier month.
+    private var recentSource: [Transaction] {
+        (isCurrentMonth && !latest.isEmpty ? latest : transactions).sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+    /// Your 10 newest transactions that count. Excluded ones have their own list below.
+    private var recentRows: [Transaction] { Array(recentSource.filter { !$0.isExcluded }.prefix(10)) }
+    /// Your 10 newest excluded purchases.
+    private var recentExcluded: [Transaction] { Array(recentSource.filter { $0.isExcluded && $0.isDebit }.prefix(10)) }
+
+    private var recentCard: some View {
+        RecentTransactionsCard(rows: recentRows, zoom: zoom) { t in detailZoom = RecentTransactionsCard.zoomID(t); detail = t }
+    }
+
+    private var excludedShown: [Transaction] { showAllExcluded ? excludedRows : recentExcluded }
+
     private var excludedCard: some View {
-        VStack(spacing: 8) {
-            SectionTitle("Excluded", trailing: "Not counted in spending")
+        let list = excludedShown
+        return VStack(spacing: 8) {
+            SectionTitle(showAllExcluded ? "Excluded in \(month.formatted(.dateTime.month(.wide)))" : "Recently excluded",
+                         trailing: showAllExcluded ? "Not counted in spending" : "Last \(list.count) · not counted")
             Card(padding: 0) {
                 VStack(spacing: 0) {
-                    ForEach(excludedRows) { t in
-                        Button { Haptic.tap(); detail = t } label: {
+                    ForEach(list) { t in
+                        Button { Haptic.tap(); detailZoom = t.id; detail = t } label: {
                             TransactionRow(transaction: t)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(PressableRowStyle())
                         .zoomSource(t.id, in: zoom)
-                        if t.id != excludedRows.last?.id { Divider().padding(.leading, 66) }
+                        if t.id != list.last?.id { Divider().padding(.leading, 66) }
+                    }
+                    if !excludedRows.isEmpty {
+                        Divider().padding(.leading, 16)
+                        Button { withAnimation(.smooth) { showAllExcluded.toggle() } } label: {
+                            Text(showAllExcluded ? "Show the last 10" : "All \(excludedRows.count) excluded in \(month.formatted(.dateTime.month(.wide)))")
+                                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        }
+                        .buttonStyle(PressableRowStyle())
                     }
                 }
             }
@@ -663,7 +818,63 @@ struct SpendingView: View {
     private func reloadAll() async {
         async let a: Void = load()
         async let b: Void = loadBudget()
-        _ = await (a, b)
+        async let c: Void = loadAccounts()
+        async let d: Void = loadLatest()
+        async let e: Void = checkUncategorized(prompt: false)
+        _ = await (a, b, c, d, e)
+    }
+
+    /// Finds purchases with no category. Coming into Spending, new ones open the sorting prompt (once per launch);
+    /// anything left stays as a card at the top of the page.
+    private func checkUncategorized(prompt: Bool) async {
+        let to = Date()
+        let from = Calendar.current.date(byAdding: .day, value: -60, to: to) ?? to
+        guard let r: TransactionsResponse = try? await auth.withFreshToken(.transactions(from: dayString(from), to: dayString(to), limit: 500)) else { return }
+        let all = r.transactions.filter(\.needsCategory).sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        withAnimation(.smooth) { uncategorized = all }
+        guard prompt, sortBatch == nil, detail == nil, sheet == nil, budgetDraft == nil, !showAdd else { return }
+        let due = CategorizePrompt.due(in: all)
+        guard !due.isEmpty else { return }
+        CategorizePrompt.markAsked(due)
+        try? await Task.sleep(for: .milliseconds(500))   // let the page land first
+        sortBatch = SortBatch(items: all)
+    }
+
+    /// "3 purchases need a category": stays until they're sorted, and opens the same prompt.
+    private var sortCard: some View {
+        TileButton(gentle: true) { sortBatch = SortBatch(items: uncategorized) } content: {
+            Card {
+                HStack(spacing: 12) {
+                    IconBadge(symbol: "tag.fill", color: .orange, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(uncategorized.count == 1 ? "1 purchase needs a category" : "\(uncategorized.count) purchases need a category")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text("Sort them so your spending adds up").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+        }
+    }
+
+    /// The last 90 days, so early in a month both recent lists (counted and excluded) are still full.
+    private func loadLatest() async {
+        let to = Date()
+        let from = Calendar.current.date(byAdding: .day, value: -90, to: to) ?? to
+        if let r: TransactionsResponse = try? await auth.withFreshToken(.transactions(from: dayString(from), to: dayString(to), limit: 500)) {
+            withAnimation(.smooth) { latest = r.transactions }
+        }
+    }
+
+    /// Balances for the Net cash tile. Failing quietly just hides the tile.
+    private func loadAccounts() async {
+        if let r: AccountsResponse = try? await auth.withFreshToken(.accounts) {
+            withAnimation(.smooth) { accounts = r.accounts.filter { !$0.isHidden } }
+        }
+        accountsLoaded = true
     }
 
     private func load() async {

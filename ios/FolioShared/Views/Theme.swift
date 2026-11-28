@@ -332,7 +332,9 @@ enum Categories {
 struct AppearanceModifier: ViewModifier {
     @AppStorage("appearance") private var appearance = 0
     func body(content: Content) -> some View {
-        content.preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
+        content
+            .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
+            .onChange(of: appearance, initial: true) { _, v in WidgetAppearance.publish(v) } // widgets match the app
     }
 }
 

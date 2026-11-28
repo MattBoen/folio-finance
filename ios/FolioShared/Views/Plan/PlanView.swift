@@ -41,6 +41,9 @@ struct PlanView: View {
                             }
                             healthCard(insights.health).flowIn(0)
                             incomeCard(insights).flowIn(1)
+                            #if !PERSONAL
+                            ScheduleLinkCard().flowIn(2)
+                            #endif
                             Text("General information based on your own data, not financial advice.")
                                 .font(.footnote).foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.top, 4)
@@ -55,7 +58,10 @@ struct PlanView: View {
             .titledUnlessEmbedded("Money health", embedded: embedded)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() } }
             .environment(\.zoomNamespace, zoom)
-            .sheet(item: $sheet) { kind in sheetContent(kind).zoomed(from: kind.id, in: zoom) }
+            .sheet(item: $sheet) { kind in
+                if case .health = kind { sheetContent(kind).presentationDragIndicator(.visible) }
+                else { sheetContent(kind).zoomed(from: kind.id, in: zoom) }
+            }
             .sheet(isPresented: $showIncome) {
                 IncomeView()
             }
@@ -185,7 +191,7 @@ struct PlanView: View {
     }
 
     private func healthTile(_ metric: HealthMetric, _ value: String?, _ sub: String, status: Status?, hint: String) -> some View {
-        TileButton(zoom: PlanSheetKind.health(metric).id) { sheet = .health(metric) } content: {
+        TileButton(gentle: true) { sheet = .health(metric) } content: {
             Card(padding: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {

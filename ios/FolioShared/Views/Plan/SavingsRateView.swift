@@ -19,9 +19,9 @@ struct SavingsRateView: View {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
                         if let rate {
-                            headline(rate).entrance(0)
-                            workings(rate).entrance(1)
-                            basisCard(rate).entrance(2)
+                            headline(rate).transition(.opacity)
+                            workings(rate).transition(.opacity)
+                            basisCard(rate).transition(.opacity)
                             Text("General information based on your own data, not financial advice.")
                                 .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
                                 .padding(.horizontal, 16).padding(.top, 4)
@@ -30,7 +30,7 @@ struct SavingsRateView: View {
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)
-                    .animation(Motion.spring, value: rate?.rate)
+                    
                 }
             }
             .navigationTitle("Savings rate")
@@ -38,7 +38,7 @@ struct SavingsRateView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $editIncome, onDismiss: { Task { await load() } }) { IncomeView() }
         }
-        .task { await load() }
+        .task { try? await Task.sleep(for: .milliseconds(280)); await load() }
     }
 
     // MARK: Pieces
@@ -174,7 +174,7 @@ struct SavingsRateView: View {
         error = nil
         do {
             let r: SavingsRate = try await auth.withFreshToken(.savingsRate)
-            withAnimation(Motion.spring) { rate = r }
+            withAnimation(.easeOut(duration: 0.22)) { rate = r }
         } catch APIError.server(404, _) {
             self.error = "This screen needs the newest Folio server. It works as soon as that update is live."
         } catch {

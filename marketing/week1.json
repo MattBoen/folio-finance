@@ -1,0 +1,91 @@
+{
+  "sources": {
+    "tour": "/Users/mattboen/FinanceClient/marketing/clips/tour.mov",
+    "bills": "/Users/mattboen/FinanceClient/marketing/clips/bills.mov"
+  },
+  "icon": "/Users/mattboen/FinanceClient/ios/FolioFinance/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "outDir": "/Users/mattboen/FinanceClient/marketing/out",
+  "videos": [
+    {
+      "name": "Day 1 - Your money finally beautiful",
+      "style": "ad",
+      "segments": [
+        { "type": "card", "lines": ["Your money."], "dur": 0.95 },
+        { "type": "card", "lines": ["Finally", "beautiful."], "dur": 1.05 },
+        { "type": "clip", "src": "tour", "a": 2.95, "b": 4.95, "caption": "Every number, alive.", "focus": { "x": 0.42, "y": 0.27, "scale": 1.75, "from": 0.35, "to": 0.8 } },
+        { "type": "clip", "src": "tour", "a": 6.55, "b": 8.35, "caption": "Tap anything." },
+        { "type": "clip", "src": "tour", "a": 11.95, "b": 13.55, "caption": "Your net worth, explained." },
+        { "type": "clip", "src": "tour", "a": 16.4, "b": 17.9, "caption": "Watch it grow." },
+        { "type": "clip", "src": "tour", "a": 20.25, "b": 21.65, "caption": "Budgets that fill themselves." },
+        { "type": "clip", "src": "tour", "a": 34.62, "b": 36.1, "caption": "Every payment, in detail.", "focus": { "x": 0.38, "y": 0.66, "scale": 1.6, "from": 0.3, "to": 0.9 } },
+        { "type": "end", "dur": 2.4 }
+      ]
+    },
+    {
+      "name": "Day 2 - Building a budgeting app alone",
+      "style": "native",
+      "segments": [
+        { "type": "clip", "src": "tour", "a": 2.45, "b": 4.9, "caption": "I'm building a budgeting app by myself" },
+        { "type": "clip", "src": "tour", "a": 6.55, "b": 8.35, "caption": "Tap anything and it opens right where you tapped" },
+        { "type": "clip", "src": "tour", "a": 16.4, "b": 18.0, "caption": "Every number counts up 🤌" },
+        { "type": "clip", "src": "tour", "a": 20.25, "b": 22.2, "caption": "Launching soon. Follow along for day 3" }
+      ]
+    },
+    {
+      "name": "Day 3 - How checking your money should feel",
+      "style": "ad",
+      "intro": false,
+      "segments": [
+        { "type": "clip", "src": "tour", "a": 3.15, "b": 5.2, "caption": "This is how checking your\nmoney should feel.", "focus": { "x": 0.42, "y": 0.27, "scale": 1.75, "from": 0.0, "to": 1.0 } },
+        { "type": "clip", "src": "tour", "a": 3.15, "b": 5.2, "caption": "This is how checking your\nmoney should feel.", "focus": { "x": 0.42, "y": 0.27, "scale": 1.75, "from": 0.0, "to": 1.0 } }
+      ]
+    },
+    {
+      "name": "Day 4 - Subscriptions you forgot",
+      "style": "ad",
+      "segments": [
+        { "type": "card", "lines": ["You're paying for", "subscriptions", "you forgot."], "size": 118, "dur": 1.7 },
+        { "type": "clip", "src": "bills", "a": 2.25, "b": 4.5, "caption": "Folio finds every one.", "focus": { "x": 0.4, "y": 0.21, "scale": 1.8, "from": 0.35, "to": 0.92 } },
+        { "type": "clip", "src": "bills", "a": 6.6, "b": 8.7, "caption": "Even when the price goes up.", "focus": { "x": 0.42, "y": 0.70, "scale": 1.8, "from": 0.35, "to": 0.95 } },
+        { "type": "end", "dur": 2.3 }
+      ]
+    },
+    {
+      "name": "Day 5 - Tap anything",
+      "style": "ad",
+      "segments": [
+        { "type": "card", "lines": ["Tap anything."], "dur": 0.95 },
+        { "type": "clip", "src": "tour", "a": 6.55, "b": 8.2, "caption": "Your month." },
+        { "type": "clip", "src": "tour", "a": 11.95, "b": 13.4, "caption": "Your net worth." },
+        { "type": "clip", "src": "tour", "a": 34.62, "b": 35.95, "caption": "Every payment." },
+        { "type": "clip", "src": "bills", "a": 2.25, "b": 3.9, "caption": "Every bill." },
+        { "type": "end", "dur": 2.2, "lines": ["Folio", "Tap anything. See everything.", "Coming soon to the App Store"] }
+      ]
+    },
+    {
+      "name": "Day 6 - Would you pay 75 a year",
+      "style": "ad",
+      "segments": [
+        { "type": "card", "lines": ["Would you pay", "$75 a year", "for this?"], "size": 128, "dur": 1.5 },
+        { "type": "clip", "src": "tour", "a": 3.25, "b": 4.25 },
+        { "type": "clip", "src": "tour", "a": 6.85, "b": 7.85 },
+        { "type": "clip", "src": "tour", "a": 12.25, "b": 13.15 },
+        { "type": "clip", "src": "tour", "a": 16.5, "b": 17.4 },
+        { "type": "clip", "src": "bills", "a": 2.45, "b": 3.45 },
+        { "type": "clip", "src": "tour", "a": 20.35, "b": 21.25 },
+        { "type": "clip", "src": "tour", "a": 34.65, "b": 35.65 },
+        { "type": "end", "dur": 2.6, "lines": ["Folio", "$74.99 a year. Worth it?", "Tell me in the comments"] }
+      ]
+    },
+    {
+      "name": "Day 7 - I made every number count up",
+      "style": "native",
+      "segments": [
+        { "type": "still", "src": "tour", "at": 5.2, "dur": 1.6, "caption": "Day 7. Before: numbers just appeared" },
+        { "type": "clip", "src": "tour", "a": 2.95, "b": 4.9, "caption": "After: every number counts up" },
+        { "type": "clip", "src": "tour", "a": 34.62, "b": 36.1, "caption": "Even inside every payment" },
+        { "type": "clip", "src": "tour", "a": 16.4, "b": 18.0, "caption": "Too much, or just right? 👇" }
+      ]
+    }
+  ]
+}

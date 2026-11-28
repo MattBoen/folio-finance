@@ -34,6 +34,8 @@ const txSelect = {
   city: transactions.city,
   region: transactions.region,
   paymentChannel: transactions.paymentChannel,
+  originalAmount: transactions.splitOriginalAmount,
+  splitWith: transactions.splitWith,
 };
 
 function fromTx(q: any) {
@@ -184,6 +186,73 @@ router.patch(
     return c.json({ ok: true, similar_updated: similarUpdated, transaction: await loadTransaction(userId, txnId) });
   }
 );
+
+// ── Split a purchase (your share stays, the rest is someone else's) ──────────
+// Splitting again changes the split; it always works from the full price.
+router.post(
+  "/:id/split",
+  requireAuth,
+  zValidator(
+    "json",
+    z.object({
+      mine: z.number().positive(),
+      who: z.string().max(60).optional(),
+    })
+  ),
+  async (c) => {
+    const { userId } = c.get("auth");
+    const id = c.req.param("id");
+    const { mine, who } = c.req.valid("json");
+
+    const [tx] = await db
+      .select({ amount: transactions.amount, original: transactions.splitOriginalAmount })
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId), isNull(transactions.deletedAt)));
+    if (!tx) return c.json({ error: "Not found" }, 404);
+
+    const full = parseFloat(tx.original ?? tx.amount);
+    const share = Math.round(mine * 100) / 100;
+    if (!(full > 0)) return c.json({ error: "Only purchases can be split." }, 400);
+    if (!(share > 0 && share < full)) {
+      return c.json({ error: `Your share has to be between $0.01 and $${(full - 0.01).toFixed(2)}.` }, 400);
+    }
+
+    await db
+      .update(transactions)
+      .set({
+        amount: share.toFixed(2),
+        splitOriginalAmount: full.toFixed(2),
+        splitWith: who?.trim() ? who.trim() : null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+
+    return c.json({
+      ok: true,
+      mine: share,
+      theirs: Math.round((full - share) * 100) / 100,
+      transaction: await loadTransaction(userId, id),
+    });
+  }
+);
+
+// ── Undo a split: back to the full price ──────────────────────────────────────
+router.post("/:id/unsplit", requireAuth, async (c) => {
+  const { userId } = c.get("auth");
+  const id = c.req.param("id");
+  const [updated] = await db
+    .update(transactions)
+    .set({
+      amount: sql`coalesce(${transactions.splitOriginalAmount}, ${transactions.amount})`,
+      splitOriginalAmount: null,
+      splitWith: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId), isNull(transactions.deletedAt)))
+    .returning({ id: transactions.id });
+  if (!updated) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true, transaction: await loadTransaction(userId, id) });
+});
 
 // ── Create manual transaction ────────────────────────────────────────────────
 router.post(

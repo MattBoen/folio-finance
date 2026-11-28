@@ -17,8 +17,8 @@ struct CreditUseView: View {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
                         if let use {
-                            headline(use).entrance(0)
-                            cardsCard(use).entrance(1)
+                            headline(use).transition(.opacity)
+                            cardsCard(use).transition(.opacity)
                             Text("Using under 30% of your limits generally helps your credit score. Paying a card down before its statement closes lowers what's reported. Charge cards with no preset limit aren't counted, the same way current credit scores treat them.")
                                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                                 .padding(.horizontal, 16).padding(.top, 4)
@@ -29,7 +29,7 @@ struct CreditUseView: View {
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)
-                    .animation(Motion.spring, value: use?.rate)
+                    
                 }
             }
             .navigationTitle("Credit use")
@@ -39,7 +39,7 @@ struct CreditUseView: View {
                 CardLimitSheet(card: card) { choice in Task { await save(card.id, choice) } }
             }
         }
-        .task { await load() }
+        .task { try? await Task.sleep(for: .milliseconds(280)); await load() }
     }
 
     private func headline(_ u: CreditUse) -> some View {
@@ -120,7 +120,7 @@ struct CreditUseView: View {
         error = nil
         do {
             let u: CreditUse = try await auth.withFreshToken(.creditUse)
-            withAnimation(Motion.spring) { use = u }
+            withAnimation(.easeOut(duration: 0.22)) { use = u }
         } catch APIError.server(404, _) {
             self.error = "This screen needs the newest Folio server. It works as soon as that update is live."
         } catch {

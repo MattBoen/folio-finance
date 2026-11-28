@@ -137,6 +137,11 @@ export const transactions = pgTable(
     storeNumber: text("store_number"),
     // The raw statement line, which for many cards ends in the store's street address.
     originalDescription: text("original_description"),
+    // A split purchase: `amount` becomes your share, this keeps the full price the bank charged (null when not split).
+    // Syncing never overwrites a split amount.
+    splitOriginalAmount: numeric("split_original_amount", { precision: 18, scale: 2 }),
+    // Who paid the rest (optional, typed by the customer).
+    splitWith: text("split_with"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -204,6 +209,8 @@ export const userSettings = pgTable("user_settings", {
   // Which income streams count toward your usual monthly income, by stream key (your switches on the Income screen).
   incomeIncluded: jsonb("income_included").$type<Record<string, boolean>>(),
   creditLimits: jsonb("credit_limits").$type<Record<string, number | "none">>(),
+  // Detected bills you hid from Scheduled payments, by bill id.
+  scheduleHidden: jsonb("schedule_hidden").$type<string[]>(),
   emergencyPicks: jsonb("emergency_picks").$type<{ signature: string; at: string; by: "ai" | "rules"; picks: Record<string, { emergency: boolean; confident: boolean; reason: string }> }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -247,6 +254,67 @@ export const askProposals = pgTable(
 );
 
 // ─── Vehicles (manual asset with VIN + mileage) ───────────────────────────────
+
+// ─── Homes, watches and other things you own (cars live in `vehicles`) ────────
+// Each one is an "other" account (subtype home / watch / item) so it counts in net worth like a car does.
+
+export const propertyAssets = pgTable(
+  "property_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["home", "watch", "item"] }).notNull(),
+    // Home: type, zip, city, beds, baths, sqft, lot, year_built, condition, hoa, updates. Watch/item: brand, model, year, notes.
+    details: jsonb("details").notNull().default({}),
+    // The value is `baseValue` on `baseDate`, moved by the home price index for the ZIP area when `autoValue` is on.
+    baseValue: numeric("base_value", { precision: 18, scale: 2 }).notNull(),
+    baseDate: date("base_date").notNull(),
+    autoValue: boolean("auto_value").notNull().default(true),
+    valueSource: text("value_source", { enum: ["index", "manual"] }).notNull().default("manual"),
+    valuedAt: timestamp("valued_at", { withTimezone: true }).notNull().defaultNow(),
+    purchasePrice: numeric("purchase_price", { precision: 18, scale: 2 }),
+    purchaseDate: date("purchase_date"),
+    // The mortgage, from the monthly statement: { mode: "manual"|"linked", balance, asOf, rate, payment, escrow, day, accountId, owned, lender }
+    loan: jsonb("loan"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("property_assets_user_idx").on(t.userId), uniqueIndex("property_assets_account_idx").on(t.accountId)]
+);
+
+// FHFA House Price Index by 3-digit ZIP, quarterly (public data, refreshed when FHFA publishes a new quarter).
+export const homePriceIndex = pgTable(
+  "home_price_index",
+  {
+    zip3: text("zip3").notNull(),
+    year: integer("year").notNull(),
+    quarter: integer("quarter").notNull(),
+    value: numeric("value", { precision: 12, scale: 2 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.zip3, t.year, t.quarter] })]
+);
+
+// ─── Scheduled payments you add yourself (rent by check, transfers to savings, paychecks) ──
+
+export const scheduledPayments = pgTable(
+  "scheduled_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    amount: numeric("amount", { precision: 18, scale: 2 }).notNull(),
+    direction: text("direction", { enum: ["out", "in"] }).notNull().default("out"),
+    kind: text("kind", { enum: ["fixed", "variable"] }).notNull().default("fixed"),
+    // Day of the month it happens; 0 means the last day.
+    day: integer("day").notNull(),
+    // The checking account it leaves (or lands in, for money coming in), and where it goes.
+    accountId: uuid("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    toAccountId: uuid("to_account_id").references(() => accounts.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("scheduled_payments_user_idx").on(t.userId)]
+);
 
 export const vehicles = pgTable(
   "vehicles",

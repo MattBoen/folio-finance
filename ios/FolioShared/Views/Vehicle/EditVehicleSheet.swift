@@ -6,8 +6,17 @@ struct AccountEditSheet: View {
     var onSaved: () -> Void
 
     var body: some View {
+        #if PERSONAL
+        let property = false
+        #else
+        let property = account.isProperty
+        #endif
         if account.isManual && (account.subtype ?? "").lowercased() == "vehicle" {
             EditVehicleSheet(account: account, onSaved: onSaved)
+        } else if property {
+            #if !PERSONAL
+            PropertyEditLoader(account: account, onSaved: onSaved)
+            #endif
         } else {
             EditAccountSheet(account: account, onSaved: onSaved)
         }

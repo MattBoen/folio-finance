@@ -1,4 +1,32 @@
 import Foundation
+import SwiftUI
+import WidgetKit
+
+/// The app's Appearance choice (0 follows the iPhone, 1 light, 2 dark), handed to the widgets through the shared container
+/// so they look exactly like the app instead of only following the iPhone's setting.
+enum WidgetAppearance {
+    static var scheme: ColorScheme? {
+        switch UserDefaults(suiteName: WidgetSnapshot.groupID)?.integer(forKey: "appearance") ?? 0 {
+        case 1: return .light
+        case 2: return .dark
+        default: return nil
+        }
+    }
+    /// Called by the app whenever the choice changes (and on launch): saves it for the widgets and refreshes them right away.
+    static func publish(_ value: Int) {
+        let d = UserDefaults(suiteName: WidgetSnapshot.groupID)
+        if d?.object(forKey: "appearance") != nil, d?.integer(forKey: "appearance") == value { return }
+        d?.set(value, forKey: "appearance")
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+/// Applied inside each widget (and its background) so a forced light/dark choice wins over the iPhone's setting.
+struct WidgetForcedScheme: ViewModifier {
+    func body(content: Content) -> some View {
+        if let s = WidgetAppearance.scheme { content.environment(\.colorScheme, s) } else { content }
+    }
+}
 
 /// Everything the home-screen widgets show, in one small read-only summary. No tokens or account details.
 /// Folio's app writes one after each refresh; Folio Desktop builds one from the Mac's feed. Both draw it with the same widget views.
