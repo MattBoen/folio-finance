@@ -278,7 +278,7 @@ struct CategoryBudgetBreakdown: View {
             SectionTitle("Transactions", trailing: loaded ? "\(txns.count) this month" : nil)
             Card(padding: 0) {
                 if !loaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(24)
+                    SkeletonRows(count: 4).shimmer()
                 } else if txns.isEmpty {
                     Text("Nothing in \(line.category) yet this month.").font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(24)

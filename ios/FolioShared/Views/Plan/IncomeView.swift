@@ -36,7 +36,7 @@ struct IncomeView: View {
                             Text("General information based on your own data, not tax advice.")
                                 .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
                         } else {
-                            ProgressView().controlSize(.large).padding(.top, 80)
+                            if error == nil { LoadingSkeleton(rows: 3) }
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)

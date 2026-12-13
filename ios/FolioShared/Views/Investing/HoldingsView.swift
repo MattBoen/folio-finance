@@ -46,7 +46,9 @@ struct HoldingRow: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 1) {
                 CountingText(money(h.value)).font(.subheadline.weight(.semibold)).monospacedDigit().sensitive()
-                if let p = h.gainPercent {
+                if let p = h.ytdPercent {
+                    Text("\(p >= 0 ? "+" : "")\(String(format: "%.1f", p))% YTD").font(.caption.weight(.semibold)).foregroundStyle(p >= 0 ? Color.up : Color.down).monospacedDigit()
+                } else if let p = h.gainPercent {
                     Text("\(p >= 0 ? "+" : "")\(String(format: "%.1f", p))%").font(.caption.weight(.semibold)).foregroundStyle(p >= 0 ? Color.up : Color.down).monospacedDigit()
                 }
             }
@@ -59,14 +61,8 @@ struct HoldingsScreen: View {
     let summary: HoldingsSummary
     let accounts: [Account]
 
-    private var groups: [(name: String, rows: [HoldingsSummary.Holding], total: Double)] {
-        Dictionary(grouping: summary.holdings, by: \.accountId)
-            .map { id, rows in
-                let name = accounts.first { $0.id == id }?.name ?? (id.hasPrefix("demo-") ? id.replacingOccurrences(of: "demo-", with: "").capitalized : "Account")
-                return (name, rows.sorted { $0.value > $1.value }, rows.reduce(0) { $0 + $1.value })
-            }
-            .sorted { $0.total > $1.total }
-    }
+    @State private var picked: HoldingsSummary.Holding?
+    private var groups: [HoldingGroup] { HoldingGroup.make(summary.holdings, accounts: accounts) }
 
     var body: some View {
         ZStack {
@@ -111,7 +107,9 @@ struct HoldingsScreen: View {
                                 VStack(spacing: 0) {
                                     ForEach(Array(g.rows.enumerated()), id: \.element.id) { i, r in
                                         if i > 0 { Divider().padding(.leading, 74) }
-                                        HoldingRow(h: r).padding(.horizontal, 16).padding(.vertical, 11)
+                                        TileButton(gentle: true) { picked = r } content: {
+                                            HoldingRow(h: r).padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                                        }
                                     }
                                 }
                             }
@@ -126,7 +124,143 @@ struct HoldingsScreen: View {
         }
         .navigationTitle("What you own")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $picked) { HoldingDetailSheet(h: $0, accountName: HoldingGroup.name(for: $0.accountId, in: accounts)) }
     }
 
     private func kindColor(_ i: Int) -> Color { [Color.indigo, .teal, .orange, .pink, .gray][i % 5] }
+}
+
+// MARK: - Grouped by account
+
+/// One investment account and everything it holds, biggest first.
+struct HoldingGroup: Identifiable {
+    let id: String
+    let name: String
+    let institution: String?
+    let rows: [HoldingsSummary.Holding]
+    let total: Double
+    let gain: Double?
+    /// The account's YTD: its holdings' YTDs weighted by what each was worth on Dec 31 (same as the Mac).
+    let ytd: Double?
+    let ytdPercent: Double?
+
+    static func name(for id: String, in accounts: [Account]) -> String {
+        accounts.first { $0.id == id }?.name ?? (id.hasPrefix("demo-") ? id.replacingOccurrences(of: "demo-", with: "").capitalized : "Account")
+    }
+
+    static func make(_ holdings: [HoldingsSummary.Holding], accounts: [Account]) -> [HoldingGroup] {
+        Dictionary(grouping: holdings, by: \.accountId)
+            .map { id, rows in
+                let gains = rows.compactMap(\.gain)
+                let priced = rows.filter { $0.ytdPercent != nil }
+                let start = priced.reduce(0) { $0 + $1.value / (1 + $1.ytdPercent! / 100) }, now = priced.reduce(0) { $0 + $1.value }
+                return HoldingGroup(id: id, name: name(for: id, in: accounts),
+                                    institution: accounts.first { $0.id == id }?.institutionName,
+                                    rows: rows.sorted { $0.value > $1.value },
+                                    total: rows.reduce(0) { $0 + $1.value },
+                                    gain: gains.isEmpty ? nil : gains.reduce(0, +),
+                                    ytd: start > 0 ? now - start : nil,
+                                    ytdPercent: start > 0 ? (now / start - 1) * 100 : nil)
+            }
+            .sorted { $0.total > $1.total }
+    }
+}
+
+/// Every holding on the Investing tab, one card per account. Tap an account to fold it away, tap a holding for its details.
+struct HoldingsByAccountSection: View {
+    let summary: HoldingsSummary
+    let accounts: [Account]
+    @AppStorage("collapsedHoldingAccounts") private var collapsedRaw = ""
+    @State private var picked: HoldingsSummary.Holding?
+
+    private var groups: [HoldingGroup] { HoldingGroup.make(summary.holdings, accounts: accounts) }
+    private var collapsed: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            SectionTitle("Holdings by account", trailing: "\(summary.holdings.count)")
+            ForEach(groups) { g in
+                let open = !collapsed.contains(g.id)
+                Card(padding: 0) {
+                    VStack(spacing: 0) {
+                        TileButton(gentle: true) { toggle(g.id) } content: { header(g, open: open) }
+                        if open {
+                            ForEach(g.rows) { r in
+                                Divider().padding(.leading, 74)
+                                TileButton(gentle: true) { picked = r } content: {
+                                    HoldingRow(h: r).padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                                }
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .sheet(item: $picked) { HoldingDetailSheet(h: $0, accountName: HoldingGroup.name(for: $0.accountId, in: accounts)) }
+    }
+
+    private func header(_ g: HoldingGroup, open: Bool) -> some View {
+        HStack(spacing: 12) {
+            IconBadge(symbol: AccountGroup.investments.symbol, color: AccountGroup.investments.color, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(g.name).font(.body.weight(.semibold)).lineLimit(1)
+                Text([g.institution, "\(g.rows.count) holding\(g.rows.count == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                CountingText(money(g.total)).font(.body.weight(.semibold)).monospacedDigit().sensitive()
+                if let y = g.ytd, let p = g.ytdPercent {
+                    CountingText("\(signedMoney(y)) (\(p >= 0 ? "+" : "")\(String(format: "%.1f", p))%) YTD").font(.caption.weight(.semibold)).foregroundStyle(y >= 0 ? Color.up : Color.down).monospacedDigit().sensitive()
+                } else if let gain = g.gain {
+                    CountingText(signedMoney(gain)).font(.caption.weight(.semibold)).foregroundStyle(gain >= 0 ? Color.up : Color.down).monospacedDigit().sensitive()
+                }
+            }
+            Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(open ? 0 : -90))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+
+    private func toggle(_ id: String) {
+        var s = collapsed
+        if s.contains(id) { s.remove(id) } else { s.insert(id) }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { collapsedRaw = s.sorted().joined(separator: ",") }
+    }
+}
+
+/// The breakdown for one holding: what you own, what it's worth, what you paid.
+struct HoldingDetailSheet: View {
+    let h: HoldingsSummary.Holding
+    let accountName: String
+
+    var body: some View {
+        let isCash = h.kind == "cash"
+        var rows: [BreakdownRow] = [BreakdownRow(title: "Account", value: accountName)]
+        if !isCash {
+            rows.append(BreakdownRow(title: "Shares", value: h.quantity.formatted(.number.precision(.fractionLength(0...4)))))
+            rows.append(BreakdownRow(title: "Price", value: money(h.price, cents: true)))
+        }
+        rows.append(BreakdownRow(title: "Value", value: money(h.value, cents: true)))
+        if let y = h.ytd, let p = h.ytdPercent {
+            rows.append(BreakdownRow(title: "This year (YTD)", value: signedMoney(y, cents: true) + " (\(p >= 0 ? "+" : "")\(String(format: "%.1f", p))%)", valueColor: y >= 0 ? .up : .down))
+        }
+        if let g = h.gain {
+            rows.append(BreakdownRow(title: "What you paid", value: money(h.value - g, cents: true)))
+            rows.append(BreakdownRow(title: "Gain", value: signedMoney(g, cents: true) + (h.gainPercent.map { " (\($0 >= 0 ? "+" : "")\(String(format: "%.1f", $0))%)" } ?? ""),
+                                     valueColor: g >= 0 ? .up : .down))
+        }
+        rows.append(BreakdownRow(title: "Share of everything you own", value: "\(String(format: "%.1f", h.weight))%", fraction: h.weight / 100))
+        return BreakdownSheet(
+            title: h.ticker ?? (isCash ? "Cash" : h.name),
+            headline: money(h.value, cents: true),
+            caption: h.ticker == nil ? accountName : h.name,
+            tone: .plan,
+            sections: [BreakdownSection(rows: rows)],
+            footnote: h.gain == nil && !isCash ? "Your broker doesn't share what you paid for this one, so there's no gain to show." : "From your broker, can be a day behind."
+        )
+    }
 }

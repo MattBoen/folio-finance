@@ -155,6 +155,18 @@ final class AuthManager: ObservableObject {
         error = nil
     }
 
+    /// Everything Folio holds about this account, as a JSON file's contents.
+    func exportData() async throws -> Data {
+        guard let token = accessToken else { throw APIError.unauthorized }
+        do {
+            return try await api.data(.exportMyData, token: token)
+        } catch APIError.unauthorized {
+            if accessToken == token { try await refresh() }
+            guard let newToken = accessToken else { throw APIError.unauthorized }
+            return try await api.data(.exportMyData, token: newToken)
+        }
+    }
+
     /// Returns an error message, or nil after the account is gone and the session is cleared.
     func deleteAccount(password: String) async -> String? {
         do {

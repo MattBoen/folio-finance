@@ -19,6 +19,9 @@ struct SettingsView: View {
     @State private var showDelete = false
     @State private var deletePassword = ""
     @State private var deleteError: String?
+    @State private var exporting = false
+    @State private var exportFile: ExportFile?
+    @State private var exportError: String?
 
     private var initial: String {
         String((auth.currentEmail ?? "F").first ?? "F").uppercased()
@@ -89,11 +92,29 @@ struct SettingsView: View {
                         Label("Ask Folio", systemImage: "text.bubble")
                     }
                 } header: { Text("Preferences") } footer: {
-                    Text("Ask Folio sends your questions and the figures it needs to answer them to an AI service. Turn it off any time.")
+                    Text("Ask Folio sends your questions and the figures it needs to answer them to Anthropic, the company that makes the Claude AI. Turn it off any time.")
+                }
+
+                if !auth.isDemo {
+                    Section {
+                        Button { Task { await export() } } label: {
+                            HStack {
+                                Label(exporting ? "Preparing your file…" : "Download my data", systemImage: "square.and.arrow.down")
+                                Spacer()
+                                if exporting { ProgressView() }
+                            }
+                        }
+                        .disabled(exporting)
+                        if let exportError { Text(exportError).font(.footnote).foregroundStyle(.red) }
+                    } header: { Text("Your data") } footer: {
+                        Text("A copy of your accounts, transactions, budgets and settings. Usually takes a few seconds.")
+                    }
                 }
 
                 Section("About") {
+                    Link(destination: AppLinks.help) { Label("Help", systemImage: "questionmark.circle") }
                     Link(destination: AppLinks.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
+                    Link(destination: AppLinks.terms) { Label("Terms of Use", systemImage: "doc.text") }
                     Link(destination: AppLinks.support) { Label("Contact Support", systemImage: "envelope") }
                     infoRow("Version", version, symbol: "info.circle")
                 }
@@ -125,7 +146,7 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes your accounts, transactions, budgets and settings, and disconnects your banks. It can't be undone. Enter your password to confirm.")
+                Text("This permanently deletes your accounts, transactions, budgets and settings, disconnects your banks and cancels any subscription. It can't be undone. Enter your password to confirm.")
             }
             .alert("Couldn't delete account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -133,6 +154,7 @@ struct SettingsView: View {
             .confirmationDialog(auth.isDemo ? "Exit the demo?" : "Sign out of Folio?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button(auth.isDemo ? "Exit demo" : "Sign out", role: .destructive) { auth.logout() }
             }
+            .sheet(item: $exportFile, onDismiss: removeExport) { file in ShareSheet(items: [file.url]) }
             .task { await load(); await billing.refresh(auth) }
         }
         .presentationDetents([.large])
@@ -156,6 +178,22 @@ struct SettingsView: View {
         }
     }
 
+    private func export() async {
+        exporting = true; exportError = nil
+        do {
+            let data = try await auth.exportData()
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Folio-data-\(dayString(Date())).json")
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            exportFile = ExportFile(url: url)
+        } catch { exportError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+        exporting = false
+    }
+
+    /// The copy on the phone is only needed while the share sheet is open.
+    private func removeExport() {
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Folio-data-\(dayString(Date())).json"))
+    }
+
     private func manageBilling() async {
         billingError = nil
         do {
@@ -167,6 +205,14 @@ struct SettingsView: View {
         if let r: AccountsResponse = try? await auth.withFreshToken(.accounts) { accountCount = r.accounts.count }
         if !auth.isDemo, let r: PlaidItemsResponse = try? await auth.withFreshToken(.plaidItems) { banks = r.items }
     }
+}
+
+private struct ExportFile: Identifiable { let url: URL; var id: URL { url } }
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Profile menu (Folio's own; Folio Desktop has its own too, because Settings differs)

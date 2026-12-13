@@ -70,6 +70,9 @@ const fromUnix = (n: number | null | undefined) => (n ? new Date(n * 1000) : nul
 
 /** Writes a Stripe subscription into our table and keeps users.plan in step. */
 export async function recordSubscription(userId: string, customerId: string, sub: Stripe.Subscription): Promise<void> {
+  // Stripe can report on a subscription after its account was deleted; there's nothing left to update.
+  const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
+  if (!owner) return;
   const item = sub.items.data[0];
   const periodEnd = (item as unknown as { current_period_end?: number })?.current_period_end ?? (sub as unknown as { current_period_end?: number }).current_period_end;
   const values = {
@@ -84,6 +87,20 @@ export async function recordSubscription(userId: string, customerId: string, sub
   };
   await db.insert(subscriptions).values({ userId, ...values }).onConflictDoUpdate({ target: subscriptions.userId, set: values });
   await db.update(users).set({ plan: ACTIVE_STATUSES.has(sub.status) ? "pro" : "free" }).where(eq(users.id, userId));
+}
+
+/** Stops future charges before an account is deleted. Throws if a live subscription couldn't be cancelled. */
+export async function cancelSubscription(userId: string): Promise<boolean> {
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId));
+  if (!s?.stripeSubscriptionId || !ACTIVE_STATUSES.has(s.status)) return false;
+  const stripe = stripeClient();
+  if (!stripe) throw new Error("A subscription is active but Stripe isn't configured");
+  try {
+    await stripe.subscriptions.cancel(s.stripeSubscriptionId);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "resource_missing") throw err;
+  }
+  return true;
 }
 
 export async function userIdForCustomer(customerId: string): Promise<string | null> {

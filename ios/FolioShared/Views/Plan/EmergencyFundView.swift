@@ -42,7 +42,7 @@ struct EmergencyFundView: View {
                             basisCard(fund).transition(.opacity)
                             footer(fund)
                         } else {
-                            ProgressView().controlSize(.large).padding(.top, 80)
+                            if error == nil { LoadingSkeleton(rows: 3) }
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)

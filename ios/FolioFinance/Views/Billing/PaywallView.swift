@@ -65,7 +65,7 @@ struct PaywallContent: View {
                 if opened {
                     Button("I've subscribed, check again") { Task { await billing.refresh(auth) } }.font(.subheadline.weight(.semibold))
                 }
-                Text("Secure checkout by Stripe opens in your browser.\(trial > 0 ? " Then \(interval == "year" ? "$\(String(format: "%.2f", yearly)) a year" : "$\(String(format: "%.2f", monthly)) a month") after the trial." : "")")
+                Text("\(trial > 0 ? "Free for \(trial) days, then " : "")\(interval == "year" ? "$\(String(format: "%.2f", yearly)) a year" : "$\(String(format: "%.2f", monthly)) a month"), renewing automatically until you cancel. Cancel any time in Settings. Secure checkout by Stripe opens in your browser.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack(spacing: 14) {
                     Link("Privacy Policy", destination: AppLinks.privacy)

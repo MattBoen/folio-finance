@@ -47,6 +47,7 @@ struct AccountsView: View {
                                 message: "Connect your bank to bring in balances and activity automatically, or add an account by hand."
                             )
                         }
+                        if !loaded && accounts.isEmpty && error == nil { LoadingSkeleton(hero: false) }
                         ForEach(banks.filter { $0.status != .active }) { b in
                             attentionBanner(b)
                         }
@@ -88,7 +89,6 @@ struct AccountsView: View {
                     await banks
                     await load()
                 }
-                .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
             }
             .titledUnlessEmbedded("Accounts", embedded: embedded)
             .toolbar {
@@ -318,10 +318,13 @@ struct AccountsView: View {
     }
 
     private func setHidden(_ a: Account, _ hidden: Bool) async {
+        // Move it right away; the reload afterwards (or the undo, if saving fails) settles it.
+        if let i = accounts.firstIndex(where: { $0.id == a.id }) { withAnimation(Motion.spring) { accounts[i].isHidden = hidden } }
         do {
             let _: AnyDecodable = try await auth.withFreshToken(.setAccountHidden(id: a.id, hidden: hidden))
             await load()
         } catch {
+            if let i = accounts.firstIndex(where: { $0.id == a.id }) { withAnimation(Motion.spring) { accounts[i].isHidden = !hidden } }
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -474,6 +477,9 @@ struct AccountTransactionsView: View {
                     ErrorBanner(message: error) { Task { await load() } }
                         .listRowBackground(Color.clear).listRowInsets(.init())
                 }
+                if !loaded && transactions.isEmpty && error == nil {
+                    Section { SkeletonRows().shimmer().listRowInsets(.init()).listRowBackground(Rectangle().fill(.regularMaterial)) }
+                }
                 if loaded && transactions.isEmpty && error == nil {
                     Section {
                         Text(account.isManual ? "No transactions yet. Add one from the Activity tab." : "No transactions in the last 90 days.")
@@ -493,7 +499,6 @@ struct AccountTransactionsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
         }
         .navigationTitle(title.isEmpty ? account.name : title)
         .navigationBarTitleDisplayMode(.inline)

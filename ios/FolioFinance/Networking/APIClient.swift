@@ -46,6 +46,11 @@ actor APIClient {
         _ endpoint: Endpoint,
         token: String? = nil
     ) async throws -> T {
+        try decoder.decode(T.self, from: try await data(endpoint, token: token))
+    }
+
+    /// The server's reply exactly as sent, for saving to a file.
+    func data(_ endpoint: Endpoint, token: String? = nil) async throws -> Data {
         // Resolve against the base so a query string (?days=90) stays a query instead of being percent-encoded into the path.
         guard let url = URL(string: endpoint.path, relativeTo: baseURL)?.absoluteURL else { throw APIError.invalidResponse }
         var req = URLRequest(url: url)
@@ -72,7 +77,7 @@ actor APIClient {
 
         switch http.statusCode {
         case 200...299:
-            return try decoder.decode(T.self, from: data)
+            return data
         case 401:
             throw APIError.unauthorized
         case 409:

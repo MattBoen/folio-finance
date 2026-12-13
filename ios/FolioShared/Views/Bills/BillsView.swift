@@ -7,6 +7,9 @@ struct BillsView: View {
     @State private var loaded = false
     @State private var error: String?
     @AppStorage("hiddenBills") private var hiddenRaw = ""
+    #if PERSONAL
+    @State private var adding = false
+    #endif
 
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: "|").map(String.init)) }
     private func hide(_ id: String) { withAnimation(Motion.spring) { hiddenRaw = (hidden.union([id])).sorted().joined(separator: "|") } }
@@ -28,7 +31,7 @@ struct BillsView: View {
                     #if !PERSONAL
                     if loaded { ScheduleLinkCard().flowIn(0) }
                     #endif
-                    if loaded && items.isEmpty {
+                    if loaded && items.isEmpty && upcoming.isEmpty {
                         EmptyStateCard(
                             symbol: "calendar.badge.clock",
                             title: "No bills found yet",
@@ -52,6 +55,10 @@ struct BillsView: View {
         .navigationTitle("Bills & subscriptions")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        #if PERSONAL
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add a repeating charge") } }
+        .sheet(isPresented: $adding) { AddRepeatingChargeSheet { await load() }.environmentObject(auth) }
+        #endif
     }
 
     // MARK: Cards
@@ -59,7 +66,11 @@ struct BillsView: View {
     private var totalCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
+                #if PERSONAL
+                Text("Subscriptions & bills").font(.subheadline).foregroundStyle(.secondary)
+                #else
                 Text("Repeating charges").font(.subheadline).foregroundStyle(.secondary)
+                #endif
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CountingText(money(monthly)).font(.system(size: 36, weight: .bold, design: .rounded)).monospacedDigit().sensitive()
                     Text("a month").font(.title3).foregroundStyle(.secondary)
@@ -81,20 +92,51 @@ struct BillsView: View {
 
     private var upcomingCard: some View {
         let due = upcoming.reduce(0) { $0 + $1.amount }
-        return VStack(spacing: 8) {
-            SectionTitle("Coming up", trailing: "\(money(due)) in 30 days")
-            Card(padding: 0) {
-                VStack(spacing: 0) {
-                    ForEach(Array(upcoming.enumerated()), id: \.element.uid) { i, u in
-                        if i > 0 { Divider().padding(.leading, 70) }
-                        HStack(spacing: 12) {
-                            DateChip(date: u.date)
-                            Text(u.name).font(.body).lineLimit(1)
-                            Spacer(minLength: 8)
-                            CountingText((u.estimated ? "~" : "") + money(u.amount, cents: true)).font(.body.weight(.medium)).monospacedDigit().sensitive()
+        #if PERSONAL
+        // Folio Desktop: split what's coming out by kind, so the pieces add up to the total
+        let groups: [(label: String, kind: String)] = [("Subscriptions", "subscription"), ("Bills", "bill"), ("Credit card payments", "card"), ("Transfers to savings", "transfer")]
+        let parts = groups.map { g in (g.label, upcoming.filter { ($0.kind ?? "bill") == g.kind }) }.filter { !$0.1.isEmpty }
+        if upcoming.contains(where: { $0.kind != nil }) {
+            return AnyView(VStack(spacing: 14) {
+                SectionTitle("Coming up", trailing: "\(money(due, cents: true)) in 30 days")
+                ForEach(parts, id: \.0) { label, list in
+                    VStack(spacing: 6) {
+                        HStack {
+                            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            CountingText(money(list.reduce(0) { $0 + $1.amount }, cents: true)).font(.subheadline.weight(.semibold)).monospacedDigit().sensitive()
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .padding(.horizontal, 4)
+                        upcomingRows(list)
                     }
+                }
+                HStack {
+                    Text("Total").font(.subheadline.weight(.bold))
+                    Spacer()
+                    CountingText(money(due, cents: true)).font(.subheadline.weight(.bold)).monospacedDigit().sensitive()
+                }
+                .padding(.horizontal, 4)
+            })
+        }
+        #endif
+        return AnyView(VStack(spacing: 8) {
+            SectionTitle("Coming up", trailing: "\(money(due)) in 30 days")
+            upcomingRows(upcoming)
+        })
+    }
+
+    private func upcomingRows(_ list: [UpcomingBill]) -> some View {
+        Card(padding: 0) {
+            VStack(spacing: 0) {
+                ForEach(Array(list.enumerated()), id: \.element.uid) { i, u in
+                    if i > 0 { Divider().padding(.leading, 70) }
+                    HStack(spacing: 12) {
+                        DateChip(date: u.date)
+                        Text(u.name).font(.body).lineLimit(1)
+                        Spacer(minLength: 8)
+                        CountingText((u.estimated ? "~" : "") + money(u.amount, cents: true)).font(.body.weight(.medium)).monospacedDigit().sensitive()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 11)
                 }
             }
         }
@@ -135,6 +177,9 @@ struct BillsView: View {
         .contentShape(Rectangle())
         .contextMenu {
             if canCancel, let url = cancelURL(r.name) { Link(destination: url) { Label("How to cancel \(r.name)", systemImage: "questionmark.circle") } }
+            #if PERSONAL
+            if r.manual == true { Button(role: .destructive) { remove(r.id) } label: { Label("Remove this charge", systemImage: "trash") } }
+            #endif
             Button(role: .destructive) { hide(r.id) } label: { Label("This isn't a bill", systemImage: "eye.slash") }
         }
     }
@@ -149,6 +194,15 @@ struct BillsView: View {
     }
 
     // MARK: Helpers
+
+    #if PERSONAL
+    private func remove(_ id: String) {
+        Task {
+            let _: AnyDecodable? = try? await auth.withFreshToken(.removeRecurring(id: id))
+            await load()
+        }
+    }
+    #endif
 
     private func shortDay(_ s: String) -> String { (parseDay(s) ?? Date()).formatted(.dateTime.month(.abbreviated).day()) }
 
@@ -181,3 +235,60 @@ struct DateChip: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
+
+#if PERSONAL
+/// Add a repeating charge by hand (Folio Desktop): the Mac keeps it, so it shows on both.
+struct AddRepeatingChargeSheet: View {
+    @EnvironmentObject private var auth: AuthManager
+    @Environment(\.dismiss) private var dismiss
+    var onSaved: () async -> Void
+    @State private var name = ""
+    @State private var amountText = ""
+    @State private var frequency = "monthly"
+    @State private var next = Date()
+    @State private var subscription = true
+    @State private var saving = false
+
+    private var amount: Double? { Double(amountText.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")) }
+    private var canSave: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && (amount ?? 0) > 0 && !saving }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name (like Amazon Prime)", text: $name)
+                    TextField("Amount", text: $amountText).keyboardType(.decimalPad)
+                }
+                Section {
+                    Picker("Repeats", selection: $frequency) {
+                        Text("Monthly").tag("monthly"); Text("Every 2 weeks").tag("biweekly"); Text("Weekly").tag("weekly"); Text("Yearly").tag("yearly")
+                    }
+                    DatePicker("Next charge", selection: $next, displayedComponents: .date)
+                    Picker("Kind", selection: $subscription) { Text("Subscription").tag(true); Text("Bill").tag(false) }.pickerStyle(.segmented)
+                }
+                Section { Text("It repeats on its own from that date. Press and hold it in the list to remove it.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("Add a repeating charge")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!canSave) }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() {
+        guard let amount, amount > 0 else { return }
+        saving = true
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"; df.locale = Locale(identifier: "en_US_POSIX")
+        let day = df.string(from: next)
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        Task {
+            let _: AnyDecodable? = try? await auth.withFreshToken(.addRecurring(name: clean, amount: amount, frequency: frequency, next: day, subscription: subscription))
+            await onSaved()
+            dismiss()
+        }
+    }
+}
+#endif

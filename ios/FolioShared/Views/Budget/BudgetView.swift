@@ -33,6 +33,8 @@ struct SpendingView: View {
     @State private var accountsLoaded = false
     /// Switches flipped on this screen, shown right away while they save.
     @State private var ncFlipped: [String: Bool] = [:]
+    /// The net cash switches only show while you're editing.
+    @State private var editingNC = false
     /// Folio keeps the net cash switches on this phone (account ids switched off).
     @AppStorage("netCashOff") private var netCashOff = ""
     /// Your newest transactions overall, for "Recent transactions" while you're on this month.
@@ -200,6 +202,8 @@ struct SpendingView: View {
                             if !hasBudget && isCurrentMonth && budgetsLoaded { budgetSetupCard }
                             if !recentRows.isEmpty { recentCard.flowIn() }
                             if !excludedShown.isEmpty { excludedCard.flowIn() }
+                        } else if !loaded && expenses.isEmpty && error == nil {
+                            LoadingSkeleton()
                         } else if !expenses.isEmpty {
                             TileButton(zoom: SpendSheet.spent.id) { sheet = .spent } content: { donutCard }.flowIn(0)
                             if hasBudget { budgetCard.flowIn(1) }
@@ -216,7 +220,6 @@ struct SpendingView: View {
                     .padding(.bottom, 24)
                 }
                 .folioRefresh { await reloadAll() }
-                .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
             }
             .titledUnlessEmbedded("Spending", embedded: embedded)
             .toolbar {
@@ -506,7 +509,7 @@ struct SpendingView: View {
             title: "Net cash", headline: (netCash < 0 ? "−" : "") + money(abs(netCash)),
             caption: netCash >= 0 ? "Left in cash if you paid off every card today" : "Your cards owe more than you have in cash",
             tone: .spending,
-            footnote: "Checking and savings minus what's owed on credit cards. Switch an account off to leave it out\(isPersonal ? "; your Mac uses the same switches." : ".")"
+            footnote: "Checking and savings minus what's owed on credit cards. Tap Edit to choose which accounts count\(isPersonal ? "; your Mac uses the same choices." : ".")"
         ) {
             VStack(spacing: 14) {
                 Card(padding: 0) {
@@ -517,10 +520,18 @@ struct SpendingView: View {
                         }
                     }
                 }
+                HStack {
+                    Text(editingNC ? "Switch an account off to leave it out" : "Accounts counted in net cash").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(editingNC ? "Done" : "Edit") { withAnimation(.smooth) { editingNC.toggle() } }
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 4)
                 if !cashAccounts.isEmpty { switchList("Cash and savings", cashAccounts, owed: false) }
                 if !cardAccounts.isEmpty { switchList("Credit cards", cardAccounts, owed: true) }
             }
         }
+        .onDisappear { editingNC = false }
     }
 
     private var isPersonal: Bool {
@@ -545,7 +556,7 @@ struct SpendingView: View {
     /// Each account with its balance and an on/off switch for whether it counts.
     private func switchList(_ title: String, _ list: [Account], owed: Bool) -> some View {
         VStack(spacing: 8) {
-            SectionTitle(title, trailing: "Counts")
+            SectionTitle(title, trailing: editingNC ? "Counts" : nil)
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(list) { a in
@@ -559,8 +570,13 @@ struct SpendingView: View {
                                     .foregroundStyle(owed && on ? Color.down : .secondary).sensitive()
                             }
                             Spacer(minLength: 8)
-                            Toggle("Count \(a.name)", isOn: Binding(get: { on }, set: { setCounts(a, $0) }))
-                                .labelsHidden().tint(.green)
+                            if editingNC {
+                                Toggle("Count \(a.name)", isOn: Binding(get: { on }, set: { setCounts(a, $0) }))
+                                    .labelsHidden().tint(.green)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                            } else if !on {
+                                Text("Left out").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .opacity(on ? 1 : 0.5)

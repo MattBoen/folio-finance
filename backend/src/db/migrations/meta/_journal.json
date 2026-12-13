@@ -134,6 +134,13 @@
       "when": 1795879883753,
       "tag": "0018_scheduled_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797204383758,
+      "tag": "0019_terms_consent",
+      "breakpoints": true
     }
   ]
 }

@@ -158,7 +158,7 @@ struct TransactionsView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
+        .overlay(alignment: .top) { if !loaded && transactions.isEmpty && error == nil { LoadingSkeleton(hero: false, rows: 7).padding(.horizontal, 16) } }
     }
 
     private var recentCard: some View {

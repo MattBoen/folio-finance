@@ -217,6 +217,7 @@ private struct Reveal<ID: Equatable>: ViewModifier {
 /// A soft light sweep over loading placeholders.
 private struct Shimmer: ViewModifier {
     @State private var phase: CGFloat = -1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -230,6 +231,7 @@ private struct Shimmer: ViewModifier {
                 .allowsHitTesting(false)
             }
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { phase = 1.2 }
             }
     }
@@ -251,6 +253,68 @@ extension View {
     func chartReveal<ID: Equatable>(id: ID) -> some View { modifier(Reveal(id: id)) }
 
     func shimmer() -> some View { modifier(Shimmer()) }
+}
+
+// MARK: - Loading placeholders
+
+/// The shapes of a page that's still loading (a headline card, then rows), so it never sits blank behind a spinner.
+struct LoadingSkeleton: View {
+    var hero = true
+    var rows = 5
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if hero {
+                Card {
+                    VStack(alignment: .leading, spacing: 12) {
+                        bar(width: 110, height: 12)
+                        bar(width: 180, height: 28)
+                        bar(width: nil, height: 90)
+                    }
+                }
+            }
+            if rows > 0 { Card(padding: 0) { SkeletonRows(count: rows) } }
+        }
+        .shimmer()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+    }
+
+    private func bar(width: CGFloat?, height: CGFloat) -> some View { SkeletonBar(width: width, height: height) }
+}
+
+struct SkeletonBar: View {
+    var width: CGFloat?
+    var height: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: min(height / 2, 10), style: .continuous)
+            .fill(Color.secondary.opacity(0.16))
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+    }
+}
+
+/// Rows shaped like transactions and accounts. Wrap in a card.
+struct SkeletonRows: View {
+    var count = 5
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    Circle().fill(Color.secondary.opacity(0.16)).frame(width: 38, height: 38)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SkeletonBar(width: 130, height: 12)
+                        SkeletonBar(width: 80, height: 10)
+                    }
+                    Spacer(minLength: 8)
+                    SkeletonBar(width: 58, height: 12)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+    }
 }
 
 // MARK: - Period change badge

@@ -7,6 +7,8 @@ import { users } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { hardDeleteUser, removePlaidItems } from "../services/account-deletion.js";
+import { cancelSubscription } from "../services/billing.js";
+import { exportUserData } from "../services/data-export.js";
 
 const accountRouter = new Hono();
 
@@ -29,9 +31,24 @@ accountRouter.delete("/", requireAuth, rateLimit({ max: 5, windowMs: 60_000 }), 
     }
   }
 
+  // Never delete an account that would keep being charged.
+  try {
+    await cancelSubscription(userId);
+  } catch (err) {
+    console.error("[account-deletion] subscription cancel failed", (err as Error).message);
+    return c.json({ error: "We couldn't cancel your subscription just now, so your account wasn't deleted. Try again in a few minutes, or email folio.finance.app@gmail.com." }, 502);
+  }
+
   await removePlaidItems(userId);
   await hardDeleteUser(userId);
   return c.json({ ok: true });
+});
+
+// GET /account/export: a copy of everything Folio holds about the signed-in user.
+accountRouter.get("/export", requireAuth, rateLimit({ max: 5, windowMs: 60_000 }), async (c) => {
+  const { userId } = c.get("auth");
+  c.header("Cache-Control", "no-store");
+  return c.json(await exportUserData(userId));
 });
 
 export { accountRouter };

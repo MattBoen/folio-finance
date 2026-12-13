@@ -227,6 +227,9 @@ enum AppLinks {
     static let privacy = URL(string: "https://folio-finance-api.onrender.com/privacy")!
     static let terms = URL(string: "https://folio-finance-api.onrender.com/terms")!
     static let support = URL(string: "mailto:folio.finance.app@gmail.com")!
+    static let help = URL(string: "https://folio-finance-api.onrender.com/support")!
+    /// Sent with a new account, so the server records which Terms were agreed to. Match the version on the Terms page.
+    static let termsVersion = "1.2"
 }
 
 // MARK: - Formatting

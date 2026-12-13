@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA00000000000000000F0042 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000F0041 /* PrivacyInfo.xcprivacy */; };
 		AA00000000000000000F0032 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000F0031 /* PrivacyInfo.xcprivacy */; };
 		AA00000000000000000F0012 /* ForgotPasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000F0011 /* ForgotPasswordView.swift */; };
 		14BDA2F1FF89026E7568305C /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 58258D68C3BF9B6BF5F45995 /* Foundation.framework */; };
@@ -52,6 +53,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		AA00000000000000000F0041 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA00000000000000000F0031 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA00000000000000000F0011 /* ForgotPasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgotPasswordView.swift; sourceTree = "<group>"; };
 		41E774D9A553AA31181E7193 /* FolioWidgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FolioWidgets.swift; sourceTree = "<group>"; };
@@ -123,6 +125,7 @@
 				41E774D9A553AA31181E7193 /* FolioWidgets.swift */,
 				87A5069034F52FF62A087482 /* Info.plist */,
 				C330286129F2BC5A0C4C2ACA /* FolioWidgets.entitlements */,
+				AA00000000000000000F0041 /* PrivacyInfo.xcprivacy */,
 			);
 			name = FolioWidgets;
 			path = FolioWidgets;
@@ -335,6 +338,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA00000000000000000F0042 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

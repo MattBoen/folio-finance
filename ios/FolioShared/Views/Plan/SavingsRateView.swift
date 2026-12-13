@@ -26,7 +26,7 @@ struct SavingsRateView: View {
                                 .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
                                 .padding(.horizontal, 16).padding(.top, 4)
                         } else {
-                            ProgressView().controlSize(.large).padding(.top, 80)
+                            if error == nil { LoadingSkeleton(rows: 3) }
                         }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)

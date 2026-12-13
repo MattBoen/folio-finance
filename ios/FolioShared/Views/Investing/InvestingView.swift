@@ -88,7 +88,10 @@ struct InvestingView: View {
                             chartCard.flowIn(1)
                             if let inv = insights?.investing, !inv.allocation.isEmpty { allocationCard(inv).flowIn(2) }
                             accountsCard.flowIn(3)
-                            if let hs = holdings, !hs.holdings.isEmpty { HoldingsCard(summary: hs, accounts: accounts).flowIn(3) }
+                            if let hs = holdings, !hs.holdings.isEmpty {
+                                HoldingsCard(summary: hs, accounts: accounts).flowIn(3)
+                                HoldingsByAccountSection(summary: hs, accounts: accounts).flowIn(4)
+                            }
                         }
                         if loaded { ideasSection.flowIn(4) }
                         if loaded {

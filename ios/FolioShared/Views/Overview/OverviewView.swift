@@ -88,7 +88,10 @@ struct OverviewView: View {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
                         if let b = banks.first(where: { $0.status != .active }) { bankAttention(b) }
-                        TileButton { summary = .netWorth } content: { hero }.zoomSource(Summary.netWorth, in: zoom).flowIn(0)
+                        // Until the first load finishes there's nothing true to show, so no "$0" net worth.
+                        if loaded || !accounts.isEmpty {
+                            TileButton { summary = .netWorth } content: { hero }.zoomSource(Summary.netWorth, in: zoom).flowIn(0)
+                        }
                         if loaded && visible.isEmpty {
                             EmptyStateCard(
                                 symbol: "plus.circle.fill",
@@ -116,7 +119,7 @@ struct OverviewView: View {
                                 }.zoomSource(Summary.liabilities, in: zoom).flowIn(6)
                             }
                         } else {
-                            ForEach(0..<2, id: \.self) { _ in Card { Color.clear.frame(height: 150) }.redacted(reason: .placeholder).shimmer() }
+                            LoadingSkeleton(rows: 4)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -127,9 +130,6 @@ struct OverviewView: View {
                     await load()
                     await banks
                     await load()
-                }
-                .overlay {
-                    if isLoading && !loaded { ProgressView().controlSize(.large) }
                 }
             }
             .navigationTitle("Overview")

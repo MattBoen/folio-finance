@@ -169,7 +169,7 @@ private struct WelcomeStep: View {
         StepScaffold(title: "Welcome to Folio", subtitle: "See what you have, what you spend and what's coming, without a spreadsheet. Setup takes about two minutes.") {
             VStack(spacing: 22) {
                 BrandMark(size: 76).frame(maxWidth: .infinity)
-                Pill(symbol: "calendar.badge.clock", color: .orange, title: "Never get surprised by a bill", detail: "Folio finds your bills and subscriptions on its own and shows what's due next and what they cost a year.")
+                Pill(symbol: "calendar.badge.clock", color: .orange, title: "See bills before they're due", detail: "Folio finds your bills and subscriptions on its own and shows what's due next and what they cost a year.")
                 Pill(symbol: "square.stack.3d.up.fill", color: .blue, title: "Your whole picture in one place", detail: "Bank accounts, cards, investments, loans and even your car, with net worth that updates itself.")
                 Pill(symbol: "checklist", color: .indigo, title: "A budget that builds itself", detail: "Folio works out your income and usual spending, then drafts a budget you can change.")
             }
@@ -344,6 +344,10 @@ private struct PlanStep: View {
     private var analyzing: some View {
         Card {
             VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: Double(stage), total: Double(stages.count))
+                    Text("Step \(min(stage + 1, stages.count)) of \(stages.count) · usually under a minute").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
                 ForEach(Array(stages.enumerated()), id: \.offset) { i, s in
                     HStack(spacing: 12) {
                         Group {

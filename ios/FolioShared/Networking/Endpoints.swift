@@ -42,8 +42,11 @@ extension Endpoint {
     }
 
     static func register(email: String, password: String) -> Endpoint {
-        .post("/auth/register", body: ["email": email, "password": password])
+        .post("/auth/register", body: ["email": email, "password": password, "terms_version": AppLinks.termsVersion])
     }
+
+    /// A copy of everything Folio holds about you.
+    static var exportMyData: Endpoint { .get("/account/export") }
 
     static func checkEmail(_ email: String) -> Endpoint {
         .post("/auth/check", body: ["email": email])
@@ -243,6 +246,15 @@ struct EmptyBody: Encodable {}
 extension Endpoint {
     static var insights: Endpoint { .get("/insights") }
     static var recurring: Endpoint { .get("/insights/recurring") }
+
+    /// Folio Desktop: add a repeating charge by hand. `next` is the date of its next charge.
+    static func addRecurring(name: String, amount: Double, frequency: String, next: String, subscription: Bool) -> Endpoint {
+        struct Body: Encodable { let name: String; let amount: Double; let frequency: String; let next: String; let subscription: Bool }
+        return .post("/insights/recurring", body: Body(name: name, amount: amount, frequency: frequency, next: next, subscription: subscription))
+    }
+
+    /// Folio Desktop: remove a repeating charge that was added by hand.
+    static func removeRecurring(id: String) -> Endpoint { .delete("/insights/recurring/\(id)") }
     static var holdings: Endpoint { .get("/insights/holdings") }
     static var budgets: Endpoint { .get("/budgets") }
     static var generateBudget: Endpoint { .post("/budgets/generate", body: EmptyBody()) }

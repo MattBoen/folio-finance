@@ -44,6 +44,8 @@ router.post(
       client_reference_id: userId,
       line_items: [{ price, quantity: 1 }],
       allow_promotion_codes: true,
+      // Auto-renewal terms in plain words right above the pay button.
+      custom_text: { submit: { message: `Renews every ${interval === "month" ? "month" : "year"} at the price shown until you cancel. Cancel any time in Folio under Settings, then Manage subscription. Terms: ${appUrl()}/terms` } },
       subscription_data: { metadata: { userId }, ...(firstTime && days > 0 ? { trial_period_days: days } : {}) },
       success_url: `${appUrl()}/billing/success`,
       cancel_url: `${appUrl()}/billing/cancel`,

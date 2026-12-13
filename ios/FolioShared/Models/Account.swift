@@ -11,7 +11,7 @@ struct Account: Identifiable, Codable, Sendable {
     let balanceLimit: String?
     let currency: String
     let mask: String?
-    let isHidden: Bool
+    var isHidden: Bool
     let institutionName: String?
     let plaidItemId: String?
     /// Folio Desktop: whether this account counts toward net cash (the Mac keeps the switch). Nil in Folio.

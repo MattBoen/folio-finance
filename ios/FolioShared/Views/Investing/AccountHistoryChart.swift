@@ -30,7 +30,7 @@ struct AccountHistoryChart: View {
                 .pickerStyle(.segmented)
 
                 if !loaded {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+                    SkeletonBar(width: nil, height: 180).shimmer().accessibilityLabel("Loading")
                 } else if points.count >= 2, let shown {
                     let lo = points.map(\.value).min() ?? 0, hi = points.map(\.value).max() ?? 1
                     let pad = max(1, (hi - lo) * 0.18)

@@ -24,6 +24,9 @@ export const users = pgTable(
     appleSub: text("apple_sub").unique(),
     passwordHash: text("password_hash"),
     plan: text("plan", { enum: ["free", "pro"] }).notNull().default("free"),
+    // Which version of the Terms this person agreed to when they signed up, and when.
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),

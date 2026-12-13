@@ -21,6 +21,9 @@ struct HoldingsSummary: Decodable, Sendable {
         let gain: Double?
         let gainPercent: Double?
         let weight: Double
+        /// Change since Dec 31 (dollars and percent), dividends reinvested. Only Folio Desktop sends it; nil → show the gain instead.
+        let ytd: Double?
+        let ytdPercent: Double?
         var id: String { accountId + (ticker ?? name) }
     }
     struct Kind: Decodable, Identifiable, Sendable {

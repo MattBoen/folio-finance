@@ -26,6 +26,8 @@ struct RecurringItem: Decodable, Identifiable, Sendable {
     let estimated: Bool
     let priceChange: PriceChange?
     let count: Int
+    /// Folio Desktop: a repeating charge added by hand, which can be removed again. Nil in Folio.
+    let manual: Bool?
 
     struct PriceChange: Decodable, Sendable { let from: Double; let to: Double }
 
@@ -46,5 +48,7 @@ struct UpcomingBill: Decodable, Identifiable, Sendable {
     let amount: Double
     let date: String
     let estimated: Bool
+    /// Folio Desktop: subscription, bill, card (a card payment) or transfer (into your own savings), so the totals can be split. Nil in Folio.
+    let kind: String?
     var uid: String { id + date }
 }

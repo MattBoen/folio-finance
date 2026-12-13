@@ -31,6 +31,7 @@ struct PlanView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
+                        if insights == nil && !loaded && error == nil { LoadingSkeleton(rows: 3) }
                         if let insights {
                             if insights.dataQuality.transactionCount == 0 && insights.income.source == "none" {
                                 EmptyStateCard(
@@ -53,7 +54,6 @@ struct PlanView: View {
                 }
                 .scrollIndicators(.hidden)
                 .folioRefresh { await load() }
-                .overlay { if isLoading && !loaded { ProgressView().controlSize(.large) } }
             }
             .titledUnlessEmbedded("Money health", embedded: embedded)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileMenu() } }

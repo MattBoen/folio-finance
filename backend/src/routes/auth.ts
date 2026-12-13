@@ -26,6 +26,7 @@ const emailField = z.string().trim().toLowerCase().email();
 const registerSchema = z.object({
   email: emailField,
   password: z.string().min(8).max(128),
+  terms_version: z.string().max(20).optional(),
 });
 
 const loginSchema = z.object({
@@ -80,6 +81,7 @@ auth.post(
 // ── Forgot password ──────────────────────────────────────────────────────────
 const sendLimiter = new AttemptLimiter(3, 60 * 60_000);     // 3 emails per address per hour
 const guessLimiter = new AttemptLimiter(5, 30 * 60_000);    // 5 wrong codes per address per 30 minutes
+const loginLimiter = new AttemptLimiter(10, 15 * 60_000);   // 10 wrong passwords per address per 15 minutes
 
 // POST /auth/forgot: emails a 6-digit code. Always answers the same way so it can't be used to find out who has an account.
 auth.post(
@@ -132,7 +134,7 @@ auth.post(
   rateLimit({ max: 10, windowMs: 60_000 }),
   zValidator("json", registerSchema),
   async (c) => {
-    const { email, password } = c.req.valid("json");
+    const { email, password, terms_version: termsVersion } = c.req.valid("json");
 
     const [existing] = await db
       .select({ id: users.id })
@@ -146,7 +148,7 @@ auth.post(
     try {
       [user] = await db
         .insert(users)
-        .values({ email, passwordHash })
+        .values({ email, passwordHash, ...(termsVersion ? { termsVersion, termsAcceptedAt: new Date() } : {}) })
         .returning({ id: users.id, plan: users.plan });
     } catch (err) {
       // Two sign-ups racing on the same email: the unique index decides the winner.
@@ -166,6 +168,8 @@ auth.post(
   zValidator("json", loginSchema),
   async (c) => {
     const { email, password } = c.req.valid("json");
+    // Guessing one person's password from many places is stopped per address, not just per connection.
+    if (!loginLimiter.take(email)) return c.json({ error: "Too many tries. Wait 15 minutes, or reset your password." }, 429);
 
     const [user] = await db
       .select()
@@ -178,6 +182,7 @@ auth.post(
 
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) return c.json({ error: "Invalid credentials" }, 401);
+    loginLimiter.clear(email);
 
     // Older accounts were hashed at a heavier setting that is very slow on the small free server: move them to the lighter one.
     if (bcrypt.getRounds(user.passwordHash) > BCRYPT_COST) {
@@ -277,22 +282,6 @@ auth.delete("/session", requireAuth, async (c) => {
     .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
 
   return c.body(null, 204);
-});
-
-// GET /auth/export (data export)
-auth.get("/export", requireAuth, async (c) => {
-  const { userId } = c.get("auth");
-
-  const [userData] = await db
-    .select({ id: users.id, email: users.email, plan: users.plan, createdAt: users.createdAt })
-    .from(users)
-    .where(eq(users.id, userId));
-
-  return c.json({
-    exportedAt: new Date().toISOString(),
-    user: userData,
-    message: "Full transaction/account export will be implemented in milestone (g).",
-  });
 });
 
 // GET /auth/me — entitlements

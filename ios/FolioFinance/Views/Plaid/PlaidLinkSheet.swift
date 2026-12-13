@@ -279,7 +279,7 @@ struct PlaidLinkSheet: View {
         case .review(let r):
             reviewView(r)
         case .saving(let name):
-            progress("Connecting \(name ?? "your bank")…", detail: "Importing your accounts and recent activity. This can take up to a minute.")
+            progress("Connecting \(name ?? "your bank")…", detail: "Importing your accounts and recent activity. This can take up to a minute.", expected: 45)
         case .done(let name, let imported, let synced):
             doneView(name: name, accounts: imported, synced: synced)
         case .reconnected(let name):
@@ -414,12 +414,22 @@ struct PlaidLinkSheet: View {
         }
     }
 
-    private func progress(_ title: String, detail: String?) -> some View {
+    /// With `expected` seconds, a bar fills over that long so the wait has a visible length.
+    private func progress(_ title: String, detail: String?, expected: TimeInterval? = nil) -> some View {
         VStack(spacing: 14) {
-            ProgressView().controlSize(.large)
+            if let expected { TimedBar(seconds: expected) } else { ProgressView().controlSize(.large) }
             Text(title).font(.headline).multilineTextAlignment(.center)
             if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         }
+    }
+}
+
+private struct TimedBar: View {
+    let seconds: TimeInterval
+    @State private var start = Date()
+    var body: some View {
+        ProgressView(timerInterval: start...start.addingTimeInterval(seconds), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+            .padding(.horizontal, 24)
     }
 }
 

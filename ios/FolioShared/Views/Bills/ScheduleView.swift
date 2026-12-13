@@ -147,6 +147,7 @@ struct ScheduleView: View {
                         row(it)
                             .contentShape(Rectangle())
                             .onTapGesture { if it.isCustom { editing = it } }
+                            .accessibilityAddTraits(it.isCustom ? .isButton : [])
                             .swipeActions(edge: .trailing) {
                                 if let id = it.customId {
                                     Button(role: .destructive) { Task { await remove(id) } } label: { Label("Delete", systemImage: "trash") }

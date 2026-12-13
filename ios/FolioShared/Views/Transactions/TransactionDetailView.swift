@@ -777,12 +777,14 @@ struct TransactionDetailView: View {
     private func toggleExcluded() async {
         busy = true
         message = nil
+        let excluded = !isExcluded
+        withAnimation(.smooth) { isExcluded = excluded } // show it now, save behind it
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         do {
-            let _: AnyDecodable = try await auth.withFreshToken(.setTransactionExcluded(id: transaction.id, excluded: !isExcluded))
-            withAnimation(.smooth) { isExcluded.toggle() }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let _: AnyDecodable = try await auth.withFreshToken(.setTransactionExcluded(id: transaction.id, excluded: excluded))
             onChanged()
         } catch {
+            withAnimation(.smooth) { isExcluded = !excluded }
             message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         busy = false

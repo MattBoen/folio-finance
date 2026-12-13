@@ -131,7 +131,7 @@ struct LoginView: View {
             }
             Button("Edit email", role: .cancel) { focus = .email }
         } message: {
-            Text("We don't see an account for \(auth.pendingNewAccount ?? "this email") yet. Create one with the password you entered?")
+            Text("We don't see an account for \(auth.pendingNewAccount ?? "this email") yet. Create one with the password you entered? By creating it you confirm you're 18 or older and agree to the Terms and Privacy Policy.")
         }
     }
 
