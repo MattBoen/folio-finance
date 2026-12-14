@@ -381,8 +381,37 @@ struct SpendingView: View {
                     }
                     .animation(.snappy, value: selected)
                 }
+                if isCurrentMonth, spent > 0 { paceView }
             }
         }
+    }
+
+    /// "On pace for $X this month", same as the Mac: what you've spent so far, stretched over the whole month.
+    private var paceView: some View {
+        let cal = Calendar.current, now = Date()
+        let day = cal.component(.day, from: now), days = cal.range(of: .day, in: .month, for: now)?.count ?? 30
+        let projected = spent / Double(max(day, 1)) * Double(days)
+        let top = max(projected, spent) * 1.04, blue = Color(hex: 0x2A78D6)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("On pace for").font(.footnote).foregroundStyle(.secondary)
+                Text(money(projected)).font(.title3.weight(.bold)).foregroundStyle(blue).monospacedDigit().sensitive()
+                    .contentTransition(.numericText())
+                Text("this month").font(.footnote).foregroundStyle(.secondary)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.gray.opacity(0.18))
+                    Capsule().fill(blue.opacity(0.28)).frame(width: g.size.width * min(1, projected / top))
+                    Capsule().fill(blue).frame(width: g.size.width * min(1, spent / top))
+                }
+            }
+            .frame(height: 9)
+            Text("\(money(spent)) so far · day \(day) of \(days) · \(spent / Double(max(day, 1)), format: .currency(code: "USD"))/day")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit().sensitive()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 2)
     }
 
     private func chartKey(_ list: [SpendWheel.Slice]) -> String {
