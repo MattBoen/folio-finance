@@ -238,13 +238,9 @@ private struct Shimmer: ViewModifier {
 }
 
 extension View {
-    /// Scroll-linked depth for cards, plus a staggered rise on first appearance when `index` is given.
+    /// A staggered rise on first appearance when `index` is given. Cards keep their size while scrolling (no scroll-linked shrinking).
     @ViewBuilder func flowIn(_ index: Int? = nil) -> some View {
-        let scrolled = scrollTransition(.interactive) { c, phase in
-            // Colors stay full strength while scrolling (no fading); cards only settle in size a touch.
-            c.scaleEffect(1 - abs(phase.value) * 0.03)
-        }
-        if let index { scrolled.modifier(Entrance(index: index)) } else { scrolled }
+        if let index { modifier(Entrance(index: index)) } else { self }
     }
 
     /// Just the staggered first-appearance rise, for content that isn't in a scroll view.

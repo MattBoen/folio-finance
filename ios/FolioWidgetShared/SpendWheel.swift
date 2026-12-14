@@ -13,6 +13,10 @@ struct SpendWheel: View {
     /// Turn off to draw your own text in the middle (the app's Spending screen does).
     var showsCenter = true
     @State private var progress: Double = 1
+    /// The slice under the pointer (iPad/Mac trackpad or mouse). Grows like the selected one.
+    @State private var hovered: String?
+    /// How much the focused slice grows. Same as the Mac page's hover.
+    private static let pop = 1.075
 
     // the Mac's geometry, in its 220-unit drawing space
     private static let R = 94.0, r = 60.0, R2 = 98.0, R3 = 106.0, ins = 2.8
@@ -21,10 +25,12 @@ struct SpendWheel: View {
     var body: some View {
         GeometryReader { g in
             let side = min(g.size.width, g.size.height), k = side / 220, center = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
-            let pieces = layout()
+            let pieces = layout(), focus = hovered ?? selected
+            let anchor = UnitPoint(x: center.x / max(1, g.size.width), y: center.y / max(1, g.size.height))
             ZStack {
                 ForEach(pieces) { p in
-                    let dim = selected != nil && selected != p.id
+                    let dim = selected != nil && selected != p.id && hovered != p.id
+                    ZStack {
                     Wedge(s0: p.s0, s1: p.s1, ro: (Self.R - Self.ins) * k, ri: (Self.r + Self.ins) * k, center: center, progress: progress)
                         .fill(p.color)
                         .overlay(Wedge(s0: p.s0, s1: p.s1, ro: (Self.R - Self.ins) * k, ri: (Self.r + Self.ins) * k, center: center, progress: progress)
@@ -33,30 +39,48 @@ struct SpendWheel: View {
                         .opacity(dim ? 0.25 : 1)
                     if p.excl > 0.001 {
                         let e1 = max(p.s0 + 0.02, p.s0 + (p.s1 - p.s0) * p.excl)
-                        let w = Wedge(s0: p.s0, s1: e1, ro: (Self.R3 - 1.6) * k, ri: (Self.R2 + 1.6) * k, center: center, progress: progress)
-                        w.fill(Color.primary).overlay(w.stroke(Color.primary, style: StrokeStyle(lineWidth: 3.2 * k, lineJoin: .round)))
-                            .compositingGroup()   // one flat shade; otherwise the stroke and fill blend into an outline
+                        // one thick rounded line along the outside (98–106 on the Mac's scale), so it's a single solid shade like the Mac's rim
+                        let mid = (Self.R2 + Self.R3) / 2, cap = (Self.R3 - Self.R2) / 2 / mid * 0.6
+                        RimArc(s0: p.s0 + cap, s1: max(p.s0 + cap + 0.001, e1 - cap), radius: mid * k, center: center, progress: progress)
+                            .stroke(Color.primary, style: StrokeStyle(lineWidth: (Self.R3 - Self.R2) * k, lineCap: .round))
                             .opacity(dim ? 0.2 : 0.72)
                     }
+                    }
+                    // the focused slice (tapped, or under the pointer) grows outward from the middle of the wheel
+                    .scaleEffect(focus == p.id ? Self.pop : 1, anchor: anchor)
+                    .shadow(color: .black.opacity(focus == p.id ? 0.18 : 0), radius: 4, y: 2)
+                    .zIndex(focus == p.id ? 1 : 0)
                 }
                 if showsCenter, !centerTop.isEmpty || selectedSlice != nil { centerText }
             }
             .animation(.smooth(duration: 0.3), value: selected)
+            .animation(.spring(response: 0.38, dampingFraction: 0.62), value: focus)
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let pt): let id = sliceAt(pt, center: center, k: k); if id != hovered { hovered = id }
+                case .ended: hovered = nil
+                }
+            }
             .gesture(SpatialTapGesture().onEnded { v in
-                guard let onTap else { return }
-                let dx = v.location.x - center.x, dy = v.location.y - center.y, dist = (dx * dx + dy * dy).squareRoot()
-                guard dist > (Self.r - 6) * k, dist < (Self.R3 + 6) * k else { return }
-                var ang = atan2(dy, dx) + .pi / 2; if ang < 0 { ang += 2 * .pi }
-                let sum = slices.reduce(0) { $0 + $1.total }; var acc = 0.0
-                // thin slices are hard to hit, so pick the slice whose middle is nearest the tap (within a small tolerance)
-                var best: (String, Double)? = nil
-                for s in slices { let span = s.total / sum * 2 * .pi, mid = acc + span / 2; acc += span
-                    var d = abs(ang - mid); d = min(d, 2 * .pi - d); let reach = max(span / 2, 0.07); if d <= reach, best == nil || d < best!.1 { best = (s.id, d) } }
-                if let best { onTap(best.0) }
+                guard let onTap, let id = sliceAt(v.location, center: center, k: k) else { return }
+                onTap(id)
             }, including: onTap == nil ? .none : .all)   // no tap handler: leave taps to the tile around the wheel
         }
         .onAppear { if animateIn { progress = 0; withAnimation(.smooth(duration: 1.1).delay(0.1)) { progress = 1 } } }
+    }
+
+    /// The slice at a point on the wheel, or nil off the ring.
+    private func sliceAt(_ pt: CGPoint, center: CGPoint, k: CGFloat) -> String? {
+        let dx = pt.x - center.x, dy = pt.y - center.y, dist = (dx * dx + dy * dy).squareRoot()
+        guard dist > (Self.r - 6) * k, dist < (Self.R3 + 6) * k else { return nil }
+        var ang = atan2(dy, dx) + .pi / 2; if ang < 0 { ang += 2 * .pi }
+        let sum = slices.reduce(0) { $0 + $1.total }; guard sum > 0 else { return nil }; var acc = 0.0
+        // thin slices are hard to hit, so pick the slice whose middle is nearest the point (within a small tolerance)
+        var best: (String, Double)? = nil
+        for s in slices { let span = s.total / sum * 2 * .pi, mid = acc + span / 2; acc += span
+            var d = abs(ang - mid); d = min(d, 2 * .pi - d); let reach = max(span / 2, 0.07); if d <= reach, best == nil || d < best!.1 { best = (s.id, d) } }
+        return best?.0
     }
 
     private var selectedSlice: Slice? { slices.first { $0.id == selected } }
@@ -98,6 +122,18 @@ private struct Wedge: Shape {
         p.addLine(to: pt(ri, end))
         p.addArc(center: center, radius: ri, startAngle: .radians(end), endAngle: .radians(s0), clockwise: true)
         p.closeSubpath()
+        return p
+    }
+}
+
+/// The thin dark arc outside a slice: just the centerline, stroked thick with round ends.
+private struct RimArc: Shape {
+    var s0: Double, s1: Double, radius: CGFloat, center: CGPoint, progress: Double
+    var animatableData: Double { get { progress } set { progress = newValue } }
+    func path(in rect: CGRect) -> Path {
+        let end = min(s1, -Double.pi / 2 + progress * 2 * .pi)
+        var p = Path(); guard end > s0 else { return p }
+        p.addArc(center: center, radius: radius, startAngle: .radians(s0), endAngle: .radians(end), clockwise: false)
         return p
     }
 }

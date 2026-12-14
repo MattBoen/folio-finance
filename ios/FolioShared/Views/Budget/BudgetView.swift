@@ -15,6 +15,8 @@ struct SpendingView: View {
     @State private var month = SpendingView.startOfMonth(Date())
     @State private var transactions: [Transaction] = []
     @State private var previousSpent = 0.0
+    /// Last month's purchases, so the wheel can compare month-to-date the way the Mac does.
+    @State private var previousRows: [Transaction] = []
     @State private var isLoading = false
     @State private var loaded = false
     @State private var error: String?
@@ -278,7 +280,35 @@ struct SpendingView: View {
     private var excludedTotal: Double { excludedRows.reduce(0) { $0 + $1.doubleAmount } }
 
     /// Every category's full cost (what you kept plus what you excluded), with how much of it was yours. Drives the wheel.
-    private var wheelSlices: [SpendWheel.Slice] {
+    /// Same as the Mac: the 8 biggest categories, then everything else as one gray "Other" slice.
+    private var wheelSlices: [SpendWheel.Slice] { groupedWheel.slices }
+    private var groupedWheel: (slices: [SpendWheel.Slice], rest: [String]) {
+        let all = allWheelSlices, top = 8
+        guard all.count > top + 1 else { return (all, []) }
+        let named = all.filter { $0.id != "Other" }, head = Array(named.prefix(top))
+        let tail = all.filter { s in !head.contains { $0.id == s.id } }
+        let other = SpendWheel.Slice(id: "Other", total: tail.reduce(0) { $0 + $1.total }, mine: tail.reduce(0) { $0 + $1.mine }, color: Color(hex: 0x8E8E93))
+        return (head + [other], tail.map(\.id))
+    }
+    /// The wheel's slice for the category picked in the list (a small category lights up "Other").
+    private var wheelSelected: String? {
+        guard let selected else { return nil }
+        let g = groupedWheel
+        if g.slices.contains(where: { $0.id == selected }) && !g.rest.contains(selected) { return selected }
+        return g.rest.contains(selected) ? "Other" : nil
+    }
+    /// Your own spend vs last month, the Mac's way: this month so far against last month through the same day.
+    private func wheelChange(_ focus: SpendWheel.Slice?) -> Double? {
+        let day = isCurrentMonth ? Calendar.current.component(.day, from: Date()) : 31
+        let cats: [String]? = focus.map { $0.id == "Other" && !groupedWheel.rest.isEmpty ? groupedWheel.rest : [$0.id] }
+        let was = previousRows.filter { t in
+            (Int(t.date.dropFirst(8).prefix(2)) ?? 99) <= day && (cats.map { $0.contains(t.category) } ?? true)
+        }.reduce(0) { $0 + $1.doubleAmount }
+        let now = focus?.mine ?? spent
+        guard was > 0, now > 0 || focus != nil else { return nil }
+        return now / was - 1
+    }
+    private var allWheelSlices: [SpendWheel.Slice] {
         let all = expenses + excludedRows
         return Dictionary(grouping: all, by: \.category)
             .map { name, rows in
@@ -293,17 +323,16 @@ struct SpendingView: View {
 
     private var donutCard: some View {
         let list = wheelSlices
-        let total = max(spent, 0.01)
-        let focus = list.first { $0.id == selected }
+        let focus = list.first { $0.id == wheelSelected }
         // "$X of your $Y total was excluded", for the whole month or just the slice you picked.
         let excl = focus.map { $0.total - $0.mine } ?? excludedTotal
         let whole = focus?.total ?? (spent + excludedTotal)
         return Card {
             VStack(spacing: 14) {
-                SpendWheel(slices: list, selected: selected, showsCenter: false)
+                SpendWheel(slices: list, selected: wheelSelected, showsCenter: false)
                 // A new month (or a different set of categories) gets a fresh chart.
                 .id(chartKey(list))
-                .frame(height: 220)
+                .frame(height: 260)
                 .scaleEffect(donutIn ? 1 : 0.7)
                 .rotationEffect(.degrees(donutIn ? 0 : -110))
                 .opacity(donutIn ? 1 : 0)
@@ -315,17 +344,30 @@ struct SpendingView: View {
                 .onDisappear { donutLeftAt = Date() }
                 .onChange(of: active) { _, now in if now { donutIn = false; spinIn() } }
                 .overlay {
+                    // Same middle as the Mac's wheel: your spend, what it's out of, and the change vs last month
+                    let pct = wheelChange(focus), up = (pct ?? 0) > 0.005, down = (pct ?? 0) < -0.005
+                    let tint: Color = up ? .down : down ? .up : .secondary
+                    let prev = (Calendar.current.date(byAdding: .month, value: -1, to: month) ?? month).formatted(.dateTime.month(.abbreviated))
                     VStack(spacing: 2) {
-                        Text(focus?.id ?? "Spent")
-                            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                         CountUpText(value: focus?.mine ?? spent)
-                            .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                            .font(.system(size: 28, weight: .bold)).monospacedDigit()
+                            .minimumScaleFactor(0.6).lineLimit(1)
                             .sensitive()
-                        if let focus {
-                            Text("\(Int((focus.mine / total * 100).rounded()))% of spending")
-                                .font(.caption).foregroundStyle(.secondary)
+                        Text(focus.map { "\($0.id) · yours" } ?? "your spend")
+                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("of \(money(focus?.total ?? (spent + excludedTotal))) total")
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                            .sensitive()
+                        if let pct, pct.isFinite {
+                            Text("\(up ? "▲ " : down ? "▼ " : "")\(Int((abs(pct) * 100).rounded()))% vs \(prev)")
+                                .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(tint)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(tint.opacity(0.13), in: Capsule())
+                                .padding(.top, 3)
                         }
                     }
+                    .frame(width: 128)
                     .allowsHitTesting(false)
                     .animation(.snappy, value: selected)
                 }
@@ -338,16 +380,6 @@ struct SpendingView: View {
                             .multilineTextAlignment(.leading)
                     }
                     .animation(.snappy, value: selected)
-                }
-                if focus == nil, previousSpent > 0 {
-                    let change = (spent - previousSpent) / previousSpent
-                    let tint = change <= 0 ? Color.up : Color.down
-                    Label("\(Int((abs(change) * 100).rounded()))% \(change <= 0 ? "less" : "more") than last month",
-                          systemImage: change <= 0 ? "arrow.down.right" : "arrow.up.right")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(tint.opacity(0.14), in: Capsule())
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
         }
@@ -906,9 +938,8 @@ struct SpendingView: View {
             let (c, p) = try await (current, previous)
             withAnimation(.smooth) {
                 transactions = c.transactions
-                previousSpent = p.transactions
-                    .filter { $0.isDebit && Self.countsAsSpending($0) }
-                    .reduce(0) { $0 + $1.doubleAmount }
+                previousRows = p.transactions.filter { $0.isDebit && Self.countsAsSpending($0) }
+                previousSpent = previousRows.reduce(0) { $0 + $1.doubleAmount }
             }
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
