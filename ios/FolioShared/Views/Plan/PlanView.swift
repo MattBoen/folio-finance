@@ -351,6 +351,9 @@ struct EditBudgetSheet: View {
     struct Row: Identifiable { let id = UUID(); var category: String; var amount: String }
 
     let suggestions: [Insights.BudgetItem]
+    /// What you've really spent per month in each category lately, and how many months that covers.
+    let averages: [String: Double]
+    let months: Double?
     var onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var auth: AuthManager
@@ -358,8 +361,10 @@ struct EditBudgetSheet: View {
     @State private var saving = false
     @State private var error: String?
 
-    init(lines: [BudgetLine], suggestions: [Insights.BudgetItem], onSaved: @escaping () -> Void) {
+    init(lines: [BudgetLine], suggestions: [Insights.BudgetItem], outflow: Insights.Outflow? = nil, onSaved: @escaping () -> Void) {
         self.suggestions = suggestions
+        self.averages = Dictionary((outflow?.byCategory ?? []).map { ($0.category, $0.monthlyAverage) }, uniquingKeysWith: +)
+        self.months = outflow?.window?.months
         self.onSaved = onSaved
         _rows = State(initialValue: lines.map { Row(category: $0.category, amount: String(Int($0.monthlyAmount.rounded()))) })
     }
@@ -369,6 +374,20 @@ struct EditBudgetSheet: View {
     }
     private var total: Double { rows.reduce(0) { $0 + (Double($1.amount) ?? 0) } }
     @State private var redone = false
+
+    /// "the last 3 months", for saying where the averages come from.
+    private var span: String {
+        guard let months else { return "your recent history" }
+        let n = Int(months.rounded())
+        return n <= 1 ? "the last month" : "the last \(n) months"
+    }
+
+    private var footnote: String {
+        var t = "Total \(money(total)) a month."
+        let usual = averages.values.reduce(0, +)
+        if usual > 0 { t += " You've been spending about \(money(usual)), averaged over \(span)." }
+        return t + " Swipe to remove a category."
+    }
 
     /// Swaps in Folio's draft from your recent spending. Only saved if you tap Save.
     private func redo() {
@@ -386,20 +405,26 @@ struct EditBudgetSheet: View {
                     ForEach($rows) { $row in
                         HStack(spacing: 12) {
                             IconBadge(symbol: Categories.style(row.category).symbol, color: Categories.style(row.category).color, size: 30)
-                            Text(row.category)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(row.category)
+                                if !averages.isEmpty {
+                                    Text(averages[row.category].map { "Avg \(money($0)) a month" } ?? "No recent spending")
+                                        .font(.caption).foregroundStyle(.secondary).monospacedDigit().sensitive()
+                                }
+                            }
                             Spacer()
                             Text("$").foregroundStyle(.secondary)
                             TextField("0", text: $row.amount).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 80)
                         }
                     }
                     .onDelete { rows.remove(atOffsets: $0) }
-                } header: { Text("Monthly targets") } footer: { CountingText("Total \(money(total)) a month. Swipe to remove a category.") }
+                } header: { Text("Monthly targets") } footer: { CountingText(footnote) }
 
                 if !available.isEmpty {
                     Section {
                         Menu {
                             ForEach(available, id: \.self) { c in
-                                Button(c) {
+                                Button(averages[c].map { "\(c) · avg \(money($0))" } ?? c) {
                                     let hint = suggestions.first { $0.category == c }?.amount
                                     rows.append(Row(category: c, amount: hint.map { String(Int($0.rounded())) } ?? ""))
                                 }

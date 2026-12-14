@@ -88,7 +88,8 @@ router.post("/link/token", requireAuth, requireEntitled, async (c) => {
     return c.json({ link_token: data.link_token, expiration: data.expiration });
   }
 
-  const request = { ...common, products: [Products.Transactions] };
+  // Two years of history (Plaid gives 90 days unless asked), so yearly subscriptions and income patterns can be found.
+  const request = { ...common, products: [Products.Transactions], transactions: { days_requested: 730 } };
   try {
     // Best-effort extras: institutions that lack them still appear in Link.
     const { data } = await plaid.linkTokenCreate({

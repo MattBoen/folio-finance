@@ -12,6 +12,8 @@ export interface InTxn {
   accountType: string;     // depository | credit | loan | investment | other
   accountName?: string;
   accountId?: string;
+  /** The bank's clean merchant name, when it has one ("Amazon Prime" for "AMZN Prime*2K4L1"). */
+  merchant?: string | null;
 }
 
 export interface InAcct {

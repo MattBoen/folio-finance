@@ -3,7 +3,7 @@ import SwiftUI
 struct OnboardingFlow: View {
     var onFinish: () -> Void
 
-    enum Step: Int, CaseIterable { case welcome, plaid, connect, car, plan, start }
+    enum Step: Int, CaseIterable { case welcome, plaid, connect, car, home, plan, start }
 
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var billing: BillingManager
@@ -13,6 +13,8 @@ struct OnboardingFlow: View {
     @State private var showManual = false
     @State private var editing: Account?
     @State private var removing: Account?
+    @State private var askPending = false
+    @ObservedObject private var bank = BankImport.shared
 
     var body: some View {
         ZStack {
@@ -25,9 +27,11 @@ struct OnboardingFlow: View {
                     case .plaid: PlaidExplainerStep(connect: { go(.connect) }, skip: { go(.car) })
                     case .connect:
                         ConnectStep(accounts: accounts, link: { showLink = true }, manual: { showManual = true },
-                                    pending: pendingBank, edit: { editing = $0 }, hide: { a in Task { await hide(a) } }, remove: { removing = $0 },
-                                    next: { go(.car) })
-                    case .car: CarStep(next: { go(.plan) })
+                                    pending: bank.adding == nil ? pendingBank : nil, adding: bank.adding,
+                                    edit: { editing = $0 }, hide: { a in Task { await hide(a) } }, remove: { removing = $0 },
+                                    next: { if pendingBank != nil { askPending = true } else { go(.car) } })
+                    case .car: CarStep(next: { go(.home) })
+                    case .home: HomeStep(next: { go(.plan) })
                     case .plan: PlanStep(finish: afterPlan)
                     case .start:
                         PaywallContent(onSkip: onFinish, skipTitle: "Skip for now")
@@ -46,6 +50,12 @@ struct OnboardingFlow: View {
         .confirmationDialog("Remove \(removing?.name ?? "account")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let a = removing { Task { await remove(a) } } }
         } message: { Text("It's removed from your net worth. You can add it again any time.") }
+        .confirmationDialog("You haven't added your \(pendingBank ?? "bank") accounts yet", isPresented: $askPending, titleVisibility: .visible) {
+            Button("Add them now") { showLink = true }
+            Button("Continue without them") { go(.car) }
+        }
+        .confirmsPendingBank()
+        .onChange(of: bank.adding) { _, now in if now == nil { Task { await loadAccounts() } } }
         .task { await loadAccounts() }
     }
 
@@ -59,7 +69,7 @@ struct OnboardingFlow: View {
                 Capsule().fill(s.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.25)).frame(height: 4)
             }
             Button("Skip") { onFinish() }
-                .font(.subheadline).foregroundStyle(.secondary).padding(.leading, 8)
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize().padding(.leading, 8)
         }
         .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 8)
     }
@@ -80,7 +90,8 @@ struct OnboardingFlow: View {
         case .welcome, .plaid: .welcome
         case .connect: .plaid
         case .car: .connect
-        case .plan: .car
+        case .home: .car
+        case .plan: .home
         case .start: .plan
         }
         withAnimation(Motion.spring) { step = prev }
@@ -212,6 +223,7 @@ private struct ConnectStep: View {
     let link: () -> Void
     let manual: () -> Void
     let pending: String?
+    let adding: String?
     let edit: (Account) -> Void
     let hide: (Account) -> Void
     let remove: (Account) -> Void
@@ -223,6 +235,18 @@ private struct ConnectStep: View {
             subtitle: accounts.isEmpty ? "Link banks, cards and investments, or enter a balance by hand. You can add more any time." : "These are in Folio. Add another bank or card below, or tap Continue. Tap an account to rename it; touch and hold to remove it."
         ) {
             VStack(spacing: 14) {
+                if let adding {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Adding your \(adding) accounts").font(.headline)
+                            Text("Stay on this screen. This can take up to a minute.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(14).frame(maxWidth: .infinity)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
                 if let pending {
                     Button(action: link) {
                         HStack(spacing: 12) {
@@ -288,7 +312,7 @@ private struct ConnectStep: View {
                 .buttonStyle(.plain)
             }
         } footer: {
-            PrimaryButton(title: "Continue", action: next)
+            PrimaryButton(title: adding == nil ? "Continue" : "Adding your accounts…", action: next).disabled(adding != nil)
         }
     }
 }
@@ -312,7 +336,82 @@ private struct CarStep: View {
     }
 }
 
-// MARK: - 5. Plan
+// MARK: - 5. Home
+
+private struct HomeStep: View {
+    let next: () -> Void
+    @EnvironmentObject private var auth: AuthManager
+    @State private var homes: [Property] = []
+    @State private var adding = false
+    @State private var opened: Property?
+
+    var body: some View {
+        StepScaffold(title: "Add your home", subtitle: "Optional. Its value counts toward your net worth, and you can add the mortgage to track your equity.") {
+            VStack(spacing: 14) {
+                if !homes.isEmpty {
+                    Card(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(homes) { h in
+                                Button { opened = h } label: { row(h) }.buttonStyle(PressableRowStyle())
+                                if h.id != homes.last?.id { Divider().padding(.leading, 66) }
+                            }
+                        }
+                    }
+                }
+                Button { adding = true } label: {
+                    HStack(spacing: 12) {
+                        IconBadge(symbol: "house.fill", color: .brown, size: 38)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(homes.isEmpty ? "Add a home" : "Add another home").font(.headline)
+                            Text("A ZIP code and a value or what you paid").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(14).frame(maxWidth: .infinity)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        } footer: {
+            if homes.isEmpty {
+                Button("Skip for now", action: next).font(.subheadline)
+            } else {
+                PrimaryButton(title: "Continue", action: next)
+            }
+        }
+        .sheet(isPresented: $adding) { PropertyFormSheet(startKind: "home") { _ in Task { await load() } } }
+        .sheet(item: $opened, onDismiss: { Task { await load() } }) { h in
+            NavigationStack {
+                PropertyDetailView(accountId: h.accountId, title: h.name)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { opened = nil } } }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func row(_ h: Property) -> some View {
+        HStack(spacing: 12) {
+            IconBadge(symbol: "house.fill", color: .brown, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(h.name).font(.body).foregroundStyle(.primary).lineLimit(1)
+                Text(h.home?.mortgage == true ? "Mortgage \(money(h.home?.balance ?? 0))" : "Tap to add the mortgage")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Text(money(h.value)).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.primary).sensitive()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+    }
+
+    private func load() async {
+        if let r: PropertiesResponse = try? await auth.withFreshToken(.properties) {
+            withAnimation(Motion.spring) { homes = r.properties.filter { $0.kind == "home" } }
+        }
+    }
+}
+
+// MARK: - 6. Plan
 
 private struct PlanStep: View {
     let finish: () -> Void
@@ -321,6 +420,8 @@ private struct PlanStep: View {
     @State private var found: Recurring?
     @State private var stage = 0
     @State private var showIncome = false
+    @State private var streams: [IncomeStreams.Stream] = []
+    @State private var checkedIncome = false
     @State private var budgetMade = false
     @State private var error: String?
 
@@ -333,11 +434,53 @@ private struct PlanStep: View {
         ) {
             if let insights { summary(insights) } else { analyzing }
         } footer: {
-            if insights != nil { PrimaryButton(title: "Continue", action: finish) }
+            if insights != nil {
+                if needsIncomeCheck {
+                    PrimaryButton(title: "Check your income") { showIncome = true }
+                    Button("Do this later", action: finish).font(.subheadline)
+                } else {
+                    PrimaryButton(title: "Continue", action: finish)
+                }
+            }
         }
         .task { await run() }
-        .sheet(isPresented: $showIncome) {
-            IncomeSheet(current: insights?.income.monthly ?? 0, isManual: insights?.income.source == "manual") { Task { await reload() } }
+        .sheet(isPresented: $showIncome, onDismiss: { checkedIncome = true; Task { await reload() } }) {
+            IncomeView(confirming: true)
+        }
+    }
+
+    /// Folio guesses which deposits are income; the customer gets a say before moving on.
+    private var needsIncomeCheck: Bool { !checkedIncome && !streams.isEmpty }
+
+    private func incomeCard(_ i: Insights) -> some View {
+        let counted = streams.filter(\.included)
+        let left = streams.count - counted.count
+        return Card {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Monthly income").font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Edit") { showIncome = true }.font(.subheadline.weight(.semibold))
+                }
+                Text(i.income.monthly > 0 ? money(i.income.monthly) : "Not found").font(.system(size: 32, weight: .bold, design: .rounded)).monospacedDigit()
+                if i.income.source == "manual" {
+                    Text("The amount you entered").font(.footnote).foregroundStyle(.secondary)
+                } else if streams.isEmpty {
+                    Text("Add it yourself if we missed it").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    ForEach(counted.prefix(4)) { s in
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.up).font(.footnote)
+                            Text(s.name).font(.subheadline).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(money(s.monthly)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        }
+                    }
+                    if counted.count > 4 { Text("and \(counted.count - 4) more").font(.footnote).foregroundStyle(.secondary) }
+                    Text((left > 0 ? "\(left) other deposit source\(left == 1 ? "" : "s") left out. " : "") + (checkedIncome ? "Tap Edit to change this any time." : "Is this right? Tap Edit to switch anything on or off."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -369,17 +512,7 @@ private struct PlanStep: View {
                 EmptyStateCard(symbol: "clock", title: "Not enough activity yet", message: "Once your accounts have a few weeks of transactions, Folio fills in your plan automatically. You'll find it in the Budget tab.")
             } else {
                 if let f = found, !f.items.isEmpty { foundBills(f) }
-                Card {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Monthly income").font(.subheadline).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Edit") { showIncome = true }.font(.subheadline.weight(.semibold))
-                        }
-                        Text(i.income.monthly > 0 ? money(i.income.monthly) : "Not found").font(.system(size: 32, weight: .bold, design: .rounded)).monospacedDigit()
-                        Text(i.income.sources.first.map { "Mostly from \($0.name)" } ?? "Add it yourself if we missed it").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
+                incomeCard(i)
                 Card {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Usual monthly spending").font(.subheadline).foregroundStyle(.secondary)
@@ -396,7 +529,16 @@ private struct PlanStep: View {
                             }
                             Text("\(money(i.budget.total)) a month").font(.title2.bold())
                             ForEach(i.budget.items.prefix(5)) { b in
-                                HStack { Text(b.category).font(.subheadline); Spacer(); Text(money(b.amount)).font(.subheadline.weight(.semibold)).monospacedDigit() }
+                                HStack(alignment: .firstTextBaseline) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(b.category).font(.subheadline)
+                                        if let avg = i.outflow.byCategory.first(where: { $0.category == b.category })?.monthlyAverage {
+                                            Text("You average \(money(avg))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                        }
+                                    }
+                                    Spacer()
+                                    Text(money(b.amount)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                                }
                             }
                             if i.budget.items.count > 5 { Text("and \(i.budget.items.count - 5) more").font(.footnote).foregroundStyle(.secondary) }
                             Text(budgetMade ? "Built from what you actually spend, trimmed a little where there's room. Change any number in the Budget tab." : "Based on what you actually spend. You can change every number later.")
@@ -433,6 +575,7 @@ private struct PlanStep: View {
         found = try? await auth.withFreshToken(.recurring)
         if let r = result, !r.budget.items.isEmpty { budgetMade = await createBudget() }
         if budgetMade, let again: Insights = try? await auth.withFreshToken(.insights) { result = again }
+        await loadStreams()
         withAnimation { stage = stages.count }
         insights = result
         if insights == nil { error = "Couldn't build your plan right now. You'll find it in the Budget tab."; finish() }
@@ -456,7 +599,12 @@ private struct PlanStep: View {
     }
 
     private func reload() async {
+        await loadStreams()
         if let r: Insights = try? await auth.withFreshToken(.insights) { insights = r }
+    }
+
+    private func loadStreams() async {
+        if let r: IncomeStreams = try? await auth.withFreshToken(.income) { streams = r.streams }
     }
 
     /// Every new customer gets a budget built from what Folio found, so they see what it can do. An existing budget is left alone.

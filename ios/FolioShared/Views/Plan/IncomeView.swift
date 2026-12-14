@@ -4,6 +4,8 @@ import SwiftUI
 /// dividends, side work...), each with a switch for whether it counts toward your usual monthly income.
 /// Things that look like income but aren't (tax refunds, reimbursements, cash back) start switched off.
 struct IncomeView: View {
+    /// During setup: say what the switches are for, and close with "Looks right".
+    var confirming = false
     @EnvironmentObject private var auth: AuthManager
     @Environment(\.dismiss) private var dismiss
     @State private var data: IncomeStreams?
@@ -21,6 +23,10 @@ struct IncomeView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         if let error { ErrorBanner(message: error) { Task { await load() } } }
+                        if confirming, data?.streams.isEmpty == false {
+                            Text("Switch off anything that isn't income.").font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                        }
                         if let data {
                             headline(data).entrance(0)
                             if data.streams.isEmpty {
@@ -45,7 +51,7 @@ struct IncomeView: View {
             }
             .navigationTitle("Income")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(confirming ? "Looks right" : "Done") { dismiss() } } }
             .sheet(isPresented: $typeIt) {
                 IncomeSheet(current: data?.monthly ?? 0, isManual: data?.source == "manual") {
                     Task { await load(); changed() }

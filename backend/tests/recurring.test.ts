@@ -81,3 +81,34 @@ describe("nextDue", () => {
     expect(nextDue("2026-01-31", "monthly", "2026-02-10")).toBe("2026-02-28");
   });
 });
+
+describe("known subscriptions", () => {
+  it("picks a plan out from one-off credit top-ups at the same company", () => {
+    const t = [...monthly("Anthropic", 20, "14", "Other", ["2026-08", "2026-09", "2026-10"]), tx("2026-10-28", 10, "Anthropic (Claude)", "Other"), tx("2026-11-04", 5, "ANTHROPIC 548 MARKET", "Other")];
+    const r = detectRecurringBills(t, NOW);
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]).toMatchObject({ name: "Anthropic (Claude)", amount: 20, frequency: "monthly", isSubscription: true, nextDate: "2026-11-14" });
+  });
+
+  it("recognises Prime from a single charge with a reference code", () => {
+    const r = detectRecurringBills([tx("2026-10-20", 7.49, "AMZN Prime*2K4L19", "Entertainment")], NOW);
+    expect(r.items[0]).toMatchObject({ name: "Amazon Prime", frequency: "monthly", isSubscription: true, count: 1 });
+  });
+
+  it("treats a lone large Prime charge as the yearly plan", () => {
+    const r = detectRecurringBills([tx("2026-03-02", 139, "Amazon Prime", "Shopping")], NOW);
+    expect(r.items[0]).toMatchObject({ frequency: "yearly", nextDate: "2027-03-02" });
+  });
+
+  it("does not call one small credit purchase or an Amazon order a subscription", () => {
+    const r = detectRecurringBills([tx("2026-11-02", 5, "Anthropic", "Other"), tx("2026-11-03", 42.11, "AMAZON MKTPL*AB12C", "Shopping")], NOW);
+    expect(r.items).toHaveLength(0);
+  });
+
+  it("finds a membership hiding among ordinary purchases at the same store", () => {
+    const fills = ["2026-08-03", "2026-08-19", "2026-09-11", "2026-10-02", "2026-10-27"].map((d, i) => tx(d, 31 + i * 7.3, "Casey's", "Dining"));
+    const r = detectRecurringBills([...fills, ...monthly("Casey's", 27.99, "30", "Dining", ["2026-08", "2026-09", "2026-10"])], NOW);
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]).toMatchObject({ amount: 27.99, frequency: "monthly", isSubscription: true });
+  });
+});

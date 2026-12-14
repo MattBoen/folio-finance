@@ -305,6 +305,16 @@ enum DemoData {
             object = ["properties": [Any]()]
         } else if path == "/insights/holdings" {
             object = holdings
+        } else if path == "/insights/income" {
+            func stream(_ key: String, _ name: String, _ kind: String, _ label: String, _ form: String?, _ monthly: Double, _ on: Bool) -> [String: Any] {
+                var d: [String: Any] = ["key": key, "name": name, "kind": kind, "kindLabel": label, "account": "Everyday Checking", "count": 12,
+                                        "lastDate": dayString(Date().addingTimeInterval(-3 * 86_400)), "last12": monthly * 12, "ytd": monthly * 11, "monthly": monthly, "included": on, "source": "rules"]
+                if let form { d["taxForm"] = form }
+                return d
+            }
+            object = ["monthly": 6300.0, "detected": 6300.0, "source": "detected", "ytd": 69_300.0, "months": 12.0,
+                      "streams": [stream("wages:acme", "Acme Corp Payroll", "wages", "Paychecks", "W-2", 6300, true),
+                                  stream("from_people:venmo", "Venmo Cashout", "from_people", "Money from people", nil, 140, false)]]
         } else if path == "/insights/recurring" {
             object = recurring
         } else if path == "/insights" {
@@ -379,7 +389,12 @@ enum DemoData {
         "outflow": ["monthlyAverage": 3770, "fixed": 2310, "variable": 1460,
                     "window": ["from": dayString(Date().addingTimeInterval(-90 * 86_400)), "to": dayString(Date()), "days": 90, "months": 2.96],
                     "byCategory": [["category": "Home", "monthlyAverage": 1850, "isFixed": true],
-                                   ["category": "Groceries", "monthlyAverage": 820, "isFixed": false]]],
+                                   ["category": "Groceries", "monthlyAverage": 820, "isFixed": false],
+                                   ["category": "Bills & Utilities", "monthlyAverage": 210, "isFixed": true],
+                                   ["category": "Other", "monthlyAverage": 120, "isFixed": false],
+                                   ["category": "Transport", "monthlyAverage": 285, "isFixed": false],
+                                   ["category": "Dining", "monthlyAverage": 245, "isFixed": false],
+                                   ["category": "Shopping", "monthlyAverage": 240, "isFixed": false]]],
         "budget": ["total": 3560, "items": [["category": "Home", "amount": 1850], ["category": "Groceries", "amount": 760],
                                            ["category": "Dining", "amount": 220], ["category": "Transport", "amount": 280],
                                            ["category": "Bills & Utilities", "amount": 200], ["category": "Shopping", "amount": 250]]],

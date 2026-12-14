@@ -105,6 +105,45 @@ struct PendingLink: Codable {
     }
 }
 
+/// Where a bank the customer signed in to stands, so no screen lets them wander off before it's added.
+@MainActor
+final class BankImport: ObservableObject {
+    static let shared = BankImport()
+    /// The bank being imported right now.
+    @Published private(set) var adding: String?
+    /// The connection sheet closed before they confirmed their accounts: ask right away.
+    @Published var needsConfirm = false
+    /// True while the "Add these accounts?" list is on screen.
+    fileprivate var reviewShowing = false
+
+    fileprivate func begin(_ name: String?) { adding = name ?? "your bank" }
+    fileprivate func end() { adding = nil }
+
+    /// A moment after Plaid hands back a login, the list should be showing. If it isn't, put it up again.
+    fileprivate func makeSureReviewShows() {
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            if !reviewShowing, adding == nil, PendingLink.load() != nil { needsConfirm = true }
+        }
+    }
+}
+
+extension View {
+    /// Brings up "Add these accounts?" whenever a bank login is waiting and nothing else is asking about it.
+    func confirmsPendingBank(active: Bool = true) -> some View { modifier(ConfirmPendingBank(active: active)) }
+}
+
+private struct ConfirmPendingBank: ViewModifier {
+    let active: Bool
+    @ObservedObject private var bank = BankImport.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { active && bank.needsConfirm }, set: { if !$0 { bank.needsConfirm = false } })) {
+            PlaidLinkSheet(onLinked: { _ in NotificationCenter.default.post(name: .accountsChanged, object: nil) })
+        }
+    }
+}
+
 @MainActor
 final class PlaidLinker: ObservableObject {
     enum Phase: Equatable {
@@ -140,7 +179,11 @@ final class PlaidLinker: ObservableObject {
         }
     }
 
-    func review(_ r: LinkReview) { PendingLink.save(r); phase = .review(r) }
+    func review(_ r: LinkReview) {
+        PendingLink.save(r)
+        phase = .review(r)
+        BankImport.shared.makeSureReviewShows()
+    }
 
     /// Drop the saved login and start a fresh connection (for "use a different bank").
     func discardPending(auth: AuthManager) async {
@@ -150,6 +193,8 @@ final class PlaidLinker: ObservableObject {
 
     func add(_ r: LinkReview, accountIds: [String], auth: AuthManager) async {
         phase = .saving(institution: r.institutionName)
+        BankImport.shared.begin(r.institutionName)
+        defer { BankImport.shared.end() }
         do {
             let result: PlaidExchangeResult = try await auth.withFreshToken(.exchangeToken(
                 publicToken: r.publicToken, institutionId: r.institutionId, institutionName: r.institutionName,
@@ -194,6 +239,7 @@ struct PlaidLinkSheet: View {
     @StateObject private var linker = PlaidLinker()
     @State private var session: LinkSession?
     @State private var selected: Set<String> = []
+    @State private var cancelled = false
 
     private struct LinkSession: Identifiable {
         let id = UUID()
@@ -213,7 +259,7 @@ struct PlaidLinkSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     switch linker.phase {
                     case .done, .reconnected, .saving: EmptyView()
-                    default: Button("Cancel") { onExit(nil); dismiss() }
+                    default: Button("Cancel") { cancelled = true; onExit(nil); dismiss() }
                     }
                 }
             }
@@ -278,6 +324,12 @@ struct PlaidLinkSheet: View {
             progress(reconnectItemId == nil ? "Getting a secure connection…" : "Reconnecting \(reconnectName ?? "your bank")…", detail: nil)
         case .review(let r):
             reviewView(r)
+                .onAppear { BankImport.shared.reviewShowing = true; BankImport.shared.needsConfirm = false }
+                .onDisappear {
+                    BankImport.shared.reviewShowing = false
+                    // Closed while still waiting for an answer, and not by Cancel.
+                    if case .review = linker.phase, !cancelled { BankImport.shared.makeSureReviewShows() }
+                }
         case .saving(let name):
             progress("Connecting \(name ?? "your bank")…", detail: "Importing your accounts and recent activity. This can take up to a minute.", expected: 45)
         case .done(let name, let imported, let synced):

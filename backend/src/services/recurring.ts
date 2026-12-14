@@ -2,6 +2,7 @@
 // No database access here so every rule can be unit-tested.
 import { NON_SPENDING, isCardPayment } from "./categories.js";
 import { daysBetween, detectRecurrence, isoDay, median, merchantKey, toTime, type InTxn } from "./insights.js";
+import { knownService, type Service } from "./known-subscriptions.js";
 
 export type BillFrequency = "weekly" | "biweekly" | "semimonthly" | "monthly" | "yearly";
 
@@ -111,61 +112,141 @@ function yearly(items: { date: string; amount: number }[]): { typical: number; l
   return { typical: y, last: b.date, count: sorted.length };
 }
 
+/** One repeating charge: the rows behind it, how often it comes and what it usually is. */
+interface Series { rows: InTxn[]; freq: BillFrequency; typical: number; last: string; count: number; estimated: boolean }
+
+const byDate = (rows: InTxn[]) => [...rows].sort((a, b) => a.date.localeCompare(b.date));
+
+/** Charges of about the same price, biggest group first. A plan price stands out from one-off purchases this way. */
+function priceClusters(rows: InTxn[], tolerance: number): InTxn[][] {
+  const clusters: InTxn[][] = [];
+  for (const t of [...rows].sort((a, b) => a.amount - b.amount)) {
+    const c = clusters[clusters.length - 1];
+    if (c && Math.abs(t.amount - c[0].amount) <= Math.max(0.05, c[0].amount * tolerance)) c.push(t);
+    else clusters.push([t]);
+  }
+  return clusters.sort((a, b) => b.length - a.length || b[0].amount - a[0].amount);
+}
+
+/** Same day-ish every month (or every year), for about the same price. Two charges are enough for a known subscription. */
+function steady(rows: InTxn[], minCount: number): Series | null {
+  if (rows.length < minCount) return null;
+  const sorted = byDate(rows);
+  const gaps = sorted.slice(1).map((t, i) => daysBetween(sorted[i].date, t.date));
+  const typical = median(sorted.map((t) => t.amount));
+  if (sorted.filter((t) => Math.abs(t.amount - typical) <= typical * 0.25).length / sorted.length < 0.75) return null;
+  const share = (lo: number, hi: number) => gaps.filter((g) => g >= lo && g <= hi).length / gaps.length;
+  const freq: BillFrequency | null = share(26, 35) >= 0.75 ? "monthly" : share(350, 380) >= 0.75 ? "yearly" : null;
+  if (!freq) return null;
+  const latest = sorted[sorted.length - 1];
+  return { rows: sorted, freq, typical: freq === "yearly" ? latest.amount : typical, last: latest.date, count: sorted.length, estimated: false };
+}
+
+/** A bill that stopped months ago isn't coming up anymore. */
+function isStale(s: Series, now: string): boolean {
+  const limit = s.freq === "yearly" ? 400 : s.freq === "monthly" ? (s.count === 1 ? 40 : 75) : 45;
+  return daysBetween(s.last, now) > limit;
+}
+
+/**
+ * A subscription we know by name (Prime, Claude, Netflix...). The same company can also charge one-off amounts
+ * (API credits, rentals), so the plan price is picked out from those, and a single recent charge is enough.
+ */
+function serviceSeries(service: Service, rows: InTxn[], now: string): Series[] {
+  const whole = steady(rows, 2);
+  if (whole && !isStale(whole, now)) return [whole];
+
+  const found = priceClusters(rows, 0.03)
+    .map((c) => steady(c, 2))
+    .filter((s): s is Series => s != null && !isStale(s, now));
+  if (found.length) return found;
+
+  const latest = byDate(rows)[rows.length - 1];
+  // Companies that also sell credits or one-off items need a plan-sized charge before we call it a subscription.
+  if (service.alsoSellsOneOffs && latest.amount < 15) return [];
+  const freq: BillFrequency = latest.amount >= service.yearlyFrom ? "yearly" : "monthly";
+  const single: Series = { rows: [latest], freq, typical: latest.amount, last: latest.date, count: 1, estimated: false };
+  return isStale(single, now) ? [] : [single];
+}
+
+/** Every other merchant: the rhythm rules for regular bills. */
+function billSeries(list: InTxn[]): Series | null {
+  const series = list.map((t) => ({ date: t.date, amount: t.amount }));
+  const rec = detectRecurrence(series);
+  if (rec) {
+    // Steady rhythm but the amount drifts (a utility bill): show it as "about".
+    const estimated = list.filter((t) => Math.abs(t.amount - rec.typical) <= rec.typical * 0.05).length / list.length < 0.8;
+    return { rows: list, freq: rec.frequency, typical: rec.typical, last: rec.last, count: rec.count, estimated };
+  }
+  const loose = looseMonthly(series);
+  if (loose) return { rows: list, freq: "monthly", typical: loose.typical, last: loose.last, count: loose.count, estimated: true };
+  const yr = yearly(series);
+  return yr ? { rows: list, freq: "yearly", typical: yr.typical, last: yr.last, count: yr.count, estimated: false } : null;
+}
+
+/** Categories where the very same price every month, mixed in with ordinary purchases, means a membership. */
+const MEMBERSHIP_LIKE = new Set(["Dining", "Shopping", "Entertainment", "Health", "Transport"]);
+
+function addTo<K>(map: Map<K, InTxn[]>, key: K, t: InTxn) {
+  const g = map.get(key);
+  if (g) g.push(t); else map.set(key, [t]);
+}
+
 export function detectRecurringBills(txns: InTxn[], now: string): RecurringResult {
   const groups = new Map<string, InTxn[]>();
+  const services = new Map<Service, InTxn[]>();
   for (const t of txns) {
     if (t.isExcluded || t.isPending || t.amount <= 0) continue;           // money going out, settled
     if (NON_SPENDING.has(t.category) || isCardPayment(t.name)) continue;  // not transfers or card payoffs
     if (t.accountType === "investment") continue;
+    const service = knownService(`${t.name} ${t.merchant ?? ""}`);
+    if (service) { addTo(services, service, t); continue; }
     const k = merchantKey(t.name);
-    if (!k) continue;
-    const g = groups.get(k);
-    if (g) g.push(t); else groups.set(k, [t]);
+    if (k) addTo(groups, k, t);
   }
 
   const items: RecurringItem[] = [];
-  for (const [key, list] of groups) {
-    const series = list.map((t) => ({ date: t.date, amount: t.amount }));
-    let freq: BillFrequency | null = null, typical = 0, last = "", count = 0, estimated = false;
-
-    const rec = detectRecurrence(series);
-    if (rec) {
-      freq = rec.frequency; typical = rec.typical; last = rec.last; count = rec.count;
-      // Steady rhythm but the amount drifts (a utility bill): show it as "about".
-      estimated = list.filter((t) => Math.abs(t.amount - typical) <= typical * 0.05).length / list.length < 0.8;
-    }
-    else {
-      const loose = looseMonthly(series);
-      if (loose) { freq = "monthly"; typical = loose.typical; last = loose.last; count = loose.count; estimated = true; }
-      else {
-        const yr = yearly(series);
-        if (yr) { freq = "yearly"; typical = yr.typical; last = yr.last; count = yr.count; }
-      }
-    }
-    if (!freq) continue;
-    // A bill that stopped months ago isn't coming up anymore.
-    const stale = freq === "yearly" ? 400 : freq === "monthly" ? 75 : 45;
-    if (daysBetween(last, now) > stale) continue;
-
-    const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
+  const add = (id: string, name: string, s: Series, subscription: boolean | null) => {
+    if (isStale(s, now)) return;
+    const sorted = byDate(s.rows);
     const latest = sorted[sorted.length - 1].amount, before = sorted.length > 1 ? sorted[sorted.length - 2].amount : latest;
-    const priceChange = Math.abs(latest - before) >= Math.max(0.5, before * 0.05) && !estimated ? { from: r2(before), to: r2(latest) } : null;
-    const category = sorted[sorted.length - 1].category;
-    const monthly = typical * PER_MONTH[freq];
+    const priceChange = Math.abs(latest - before) >= Math.max(0.5, before * 0.05) && !s.estimated ? { from: r2(before), to: r2(latest) } : null;
+    const category = subscription ? SUBSCRIPTION_CATEGORY : sorted[sorted.length - 1].category;
+    const monthly = s.typical * PER_MONTH[s.freq];
     items.push({
-      id: key,
-      name: displayName(list.map((t) => t.name)),
-      amount: r2(typical),
-      frequency: freq,
+      id,
+      name,
+      amount: r2(s.typical),
+      frequency: s.freq,
       monthly: r2(monthly),
       yearly: r2(monthly * 12),
-      lastDate: last,
-      nextDate: nextDue(last, freq, now),
+      lastDate: s.last,
+      nextDate: nextDue(s.last, s.freq, now),
       category,
-      isSubscription: category === SUBSCRIPTION_CATEGORY,
-      estimated,
+      isSubscription: subscription ?? category === SUBSCRIPTION_CATEGORY,
+      estimated: s.estimated,
       priceChange,
-      count,
+      count: s.count,
+    });
+  };
+
+  for (const [service, rows] of services) {
+    serviceSeries(service, rows, now).forEach((s, i) => add(i === 0 ? `sub:${service.id}` : `sub:${service.id}:${Math.round(s.typical * 100)}`, service.name, s, true));
+  }
+
+  const leftover = new Map<string, InTxn[]>();
+  for (const [key, list] of groups) {
+    const s = billSeries(list);
+    if (s) add(key, displayName(list.map((t) => t.name)), s, null);
+    else for (const t of list) addTo(leftover, merchantKey(t.merchant || t.name), t);
+  }
+  // A membership hiding among ordinary purchases at the same place: the exact same price, month after month.
+  for (const [key, list] of leftover) {
+    priceClusters(list, 0.005).forEach((cluster) => {
+      const s = steady(cluster, 3);
+      if (!s || s.freq !== "monthly") return;
+      const category = byDate(s.rows)[s.rows.length - 1].category;
+      add(`${key}:${Math.round(s.typical * 100)}`, displayName(cluster.map((t) => t.merchant || t.name)), s, MEMBERSHIP_LIKE.has(category) ? true : null);
     });
   }
   items.sort((a, b) => b.monthly - a.monthly);

@@ -28,6 +28,7 @@ struct SpendingView: View {
     @State private var budgets: [BudgetLine] = []
     @State private var budgetsLoaded = false
     @State private var suggestions: [Insights.BudgetItem] = []
+    @State private var outflow: Insights.Outflow?
     @State private var budgetDraft: BudgetDraft?
     @State private var accounts: [Account] = []
     @State private var accountsLoaded = false
@@ -252,7 +253,7 @@ struct SpendingView: View {
                 CategorizeSheet(items: b.items) { Task { await reloadAll() } }
             }
             .sheet(item: $budgetDraft) { d in
-                EditBudgetSheet(lines: d.lines, suggestions: suggestions) {
+                EditBudgetSheet(lines: d.lines, suggestions: suggestions, outflow: outflow) {
                     NotificationCenter.default.post(name: .budgetsChanged, object: nil)
                 }
             }
@@ -921,7 +922,7 @@ struct SpendingView: View {
         async let bud: BudgetsResponse = auth.withFreshToken(.budgets)
         async let ins: Insights = auth.withFreshToken(.insights)
         if let b = try? await bud { withAnimation(.smooth) { budgets = b.budgets } }
-        if let i = try? await ins { suggestions = i.budget.items }
+        if let i = try? await ins { suggestions = i.budget.items; outflow = i.outflow }
         budgetsLoaded = true
     }
 }

@@ -20,6 +20,7 @@ export async function loadInsightInputs(userId: string, now: string, lookbackDay
       amount: transactions.amount,
       name: transactions.name,
       userName: transactions.userName,
+      merchantName: transactions.merchantName,
       userCat: userCat.name,
       plaidCat: plaidCat.name,
       isExcluded: transactions.isExcluded,
@@ -51,6 +52,7 @@ export async function loadInsightInputs(userId: string, now: string, lookbackDay
     accountType: r.accountType,
     accountName: r.accountName,
     accountId: r.accountId,
+    merchant: r.userName ? null : r.merchantName,
   }));
 
   const acctRows = await db

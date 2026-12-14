@@ -66,7 +66,7 @@ router.put(
 router.get("/recurring", requireAuth, async (c) => {
   const { userId } = c.get("auth");
   const now = todayIso();
-  const { txns } = await loadInsightInputs(userId, now, 400);
+  const { txns } = await loadInsightInputs(userId, now, 800); // two years, so yearly plans show up
   return c.json(detectRecurringBills(txns, now));
 });
 
