@@ -42,6 +42,7 @@ struct RootView: View {
     var body: some View {
         MainTabView()
             .confirmsPendingBank(active: !showSetup)
+            .modifier(BillReminderUpkeep())
             #if DEBUG
             .fullScreenCover(isPresented: $debugBills) { NavigationStack { BillsView() }.environmentObject(auth) }
             #endif

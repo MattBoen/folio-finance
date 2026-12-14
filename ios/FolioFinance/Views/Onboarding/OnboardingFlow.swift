@@ -563,6 +563,8 @@ private struct PlanStep: View {
                     HStack { Text(r.name).font(.subheadline).lineLimit(1); Spacer(); Text((r.estimated ? "~" : "") + money(r.amount, cents: true)).font(.subheadline.weight(.semibold)).monospacedDigit() }
                 }
                 if f.items.count > 4 { Text("and \(f.items.count - 4) more, in Overview under Coming up").font(.footnote).foregroundStyle(.secondary) }
+                Divider()
+                BillReminderControls().font(.subheadline)
             }
         }
     }

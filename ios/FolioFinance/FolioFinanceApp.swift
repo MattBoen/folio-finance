@@ -6,6 +6,8 @@ struct FolioFinanceApp: App {
     @StateObject private var billing = BillingManager()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { BillReminders.shared.start() }
+
     var body: some Scene {
         WindowGroup {
             ZStack {

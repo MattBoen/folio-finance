@@ -148,6 +148,7 @@ final class AuthManager: ObservableObject {
 
     func logout() {
         WidgetSnapshot.clear()
+        BillReminders.shared.clear()
         accessToken = nil
         refreshToken = nil
         isDemo = false

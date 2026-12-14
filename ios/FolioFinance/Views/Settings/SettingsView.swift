@@ -86,6 +86,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    BillReminderControls()
+                } header: { Text("Reminders") } footer: {
+                    Text("Your iPhone reminds you at 9 AM before bills and subscriptions are due. Bill names can show on your lock screen; amounts are left out when Hide amounts is on.")
+                }
+
+                Section {
                     Toggle(isOn: $hide) { Label("Hide amounts", systemImage: "eye.slash") }
                     AppearancePicker()
                     Toggle(isOn: Binding(get: { ask.enabled }, set: { on in Task { _ = await ask.set(on, auth: auth) } })) {

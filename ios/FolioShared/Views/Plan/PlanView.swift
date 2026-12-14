@@ -363,8 +363,9 @@ struct EditBudgetSheet: View {
 
     init(lines: [BudgetLine], suggestions: [Insights.BudgetItem], outflow: Insights.Outflow? = nil, onSaved: @escaping () -> Void) {
         self.suggestions = suggestions
-        self.averages = Dictionary((outflow?.byCategory ?? []).map { ($0.category, $0.monthlyAverage) }, uniquingKeysWith: +)
-        self.months = outflow?.window?.months
+        let recent = outflow?.recentByCategory.flatMap { $0.isEmpty ? nil : $0 }
+        self.averages = Dictionary((recent ?? outflow?.byCategory ?? []).map { ($0.category, $0.monthlyAverage) }, uniquingKeysWith: +)
+        self.months = recent == nil ? outflow?.window?.months : outflow?.recentMonths
         self.onSaved = onSaved
         _rows = State(initialValue: lines.map { Row(category: $0.category, amount: String(Int($0.monthlyAmount.rounded()))) })
     }

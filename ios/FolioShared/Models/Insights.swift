@@ -40,6 +40,9 @@ struct Insights: Decodable, Sendable {
         let byCategory: [CategoryOutflow]
         /// The stretch of history the average covers.
         let window: Window?
+        /// Folio Desktop: the last few full months only, for when its history goes back much further. Nil in Folio.
+        let recentByCategory: [CategoryOutflow]?
+        let recentMonths: Double?
     }
 
     struct Window: Decodable, Sendable {

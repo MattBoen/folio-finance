@@ -12,8 +12,9 @@ struct BillsView: View {
     #endif
 
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: "|").map(String.init)) }
-    private func hide(_ id: String) { withAnimation(Motion.spring) { hiddenRaw = (hidden.union([id])).sorted().joined(separator: "|") } }
-    private func unhideAll() { withAnimation(Motion.spring) { hiddenRaw = "" } }
+    private func hide(_ id: String) { withAnimation(Motion.spring) { hiddenRaw = (hidden.union([id])).sorted().joined(separator: "|") }; remind() }
+    private func unhideAll() { withAnimation(Motion.spring) { hiddenRaw = "" }; remind() }
+    private func remind() { Task { await BillReminders.shared.refresh(auth) } }
 
     private var items: [RecurringItem] { (data?.items ?? []).filter { !hidden.contains($0.id) } }
     private var subs: [RecurringItem] { items.filter(\.isSubscription) }
@@ -28,6 +29,7 @@ struct BillsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     if let error { ErrorBanner(message: error) { Task { await load() } } }
+                    if loaded { Card { VStack(spacing: 10) { BillReminderControls() } }.flowIn(0) }
                     #if !PERSONAL
                     if loaded { ScheduleLinkCard().flowIn(0) }
                     #endif
@@ -57,7 +59,7 @@ struct BillsView: View {
         .task { await load() }
         #if PERSONAL
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add a repeating charge") } }
-        .sheet(isPresented: $adding) { AddRepeatingChargeSheet { await load() }.environmentObject(auth) }
+        .sheet(isPresented: $adding) { AddRepeatingChargeSheet { await load(); remind() }.environmentObject(auth) }
         #endif
     }
 
@@ -200,6 +202,7 @@ struct BillsView: View {
         Task {
             let _: AnyDecodable? = try? await auth.withFreshToken(.removeRecurring(id: id))
             await load()
+            remind()
         }
     }
     #endif
