@@ -220,8 +220,8 @@ struct ScheduleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("", selection: $incoming.animation(.snappy)) { Text("Money out").tag(false); Text("Money in").tag(true) }
-                        .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                    SlidingPicker(selection: $incoming, options: [(false, "Money out"), (true, "Money in")])
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
                 Section {
                     TextField(incoming ? "Name (e.g. Paycheck)" : "Name (e.g. Rent)", text: $name)

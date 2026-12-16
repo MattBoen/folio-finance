@@ -28,7 +28,18 @@ struct FolioFinanceApp: App {
             .appAppearance()
             .onChange(of: scenePhase) { _, phase in
                 // Coming back from the browser after paying: pick up the new subscription.
-                if phase == .active { Task { await billing.refresh(authManager) } }
+                if phase == .active {
+                    Task { await billing.refresh(authManager) }
+                    if authManager.isAuthenticated { NotificationCenter.default.post(name: .accountsChanged, object: nil) } // coming back: screens reload right away
+                }
+            }
+            // While the app is open, Overview, Accounts and Investing quietly reload every minute so the numbers keep up.
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    if authManager.isAuthenticated { NotificationCenter.default.post(name: .accountsChanged, object: nil) }
+                }
             }
             .onChange(of: authManager.isAuthenticated) { Task { await billing.refresh(authManager) } }
             .task {

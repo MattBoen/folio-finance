@@ -267,7 +267,7 @@ struct AddRepeatingChargeSheet: View {
                         Text("Monthly").tag("monthly"); Text("Every 2 weeks").tag("biweekly"); Text("Weekly").tag("weekly"); Text("Yearly").tag("yearly")
                     }
                     DatePicker("Next charge", selection: $next, displayedComponents: .date)
-                    Picker("Kind", selection: $subscription) { Text("Subscription").tag(true); Text("Bill").tag(false) }.pickerStyle(.segmented)
+                    SlidingPicker(selection: $subscription, options: [(true, "Subscription"), (false, "Bill")])
                 }
                 Section { Text("It repeats on its own from that date. Press and hold it in the list to remove it.").font(.footnote).foregroundStyle(.secondary) }
             }

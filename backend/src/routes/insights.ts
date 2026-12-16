@@ -4,6 +4,7 @@ import { computeInsightsForUser, loadInsightInputs, todayIso } from "../services
 import { detectRecurringBills } from "../services/recurring.js";
 import { currentHoldings } from "../services/investment-history.js";
 import { summarizeHoldings } from "../services/holdings.js";
+import { applyQuotes, cachedQuotes, ensureLiveInvestments } from "../services/live-prices.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { getCreditUse, saveCreditLimits } from "../services/credit-use.js";
@@ -14,6 +15,7 @@ const router = new Hono();
 
 router.get("/", requireAuth, async (c) => {
   const { userId } = c.get("auth");
+  await ensureLiveInvestments(userId);
   const insights = await computeInsightsForUser(userId);
   // Income comes from the Income screen's streams (what's switched on), unless you typed your own number.
   const inc = await getIncome(userId).catch(() => null);
@@ -73,7 +75,8 @@ router.get("/recurring", requireAuth, async (c) => {
 // What you actually own in your investment accounts, what it is worth and how it has done since you bought it.
 router.get("/holdings", requireAuth, async (c) => {
   const { userId } = c.get("auth");
-  return c.json(summarizeHoldings(await currentHoldings(userId)));
+  await ensureLiveInvestments(userId);
+  return c.json(summarizeHoldings(applyQuotes(await currentHoldings(userId), cachedQuotes())));
 });
 
 // Savings rate: income, the spending it's measured against, and what's left. Spending follows the emergency fund unless changed.

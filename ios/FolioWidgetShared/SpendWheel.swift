@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The spending wheel, drawn exactly like the Mac's: a thick ring of softly rounded slices sized by what each category cost in total,
+/// The spending wheel: a slim ring of pill-shaped slices sized by what each category cost in total,
 /// with a thin dark arc outside the part of a slice you excluded. Tap a slice to select it.
+/// The app's Spending tab, Folio Desktop and every widget draw it from this one file.
 struct SpendWheel: View {
     struct Slice: Identifiable { var id: String; var total: Double; var mine: Double; var color: Color }
     let slices: [Slice]
@@ -18,8 +19,9 @@ struct SpendWheel: View {
     /// How much the focused slice grows. Same as the Mac page's hover.
     private static let pop = 1.075
 
-    // the Mac's geometry, in its 220-unit drawing space
-    private static let R = 94.0, r = 60.0, R2 = 98.0, R3 = 106.0, ins = 2.8
+    // the geometry, in a 220-unit drawing space: a 16-unit ring (slices are fully rounded, so inset by just under half of it), a gap, then the thin rim
+    private static let R = 97.0, r = 81.0, R2 = 102.0, R3 = 106.0, ins = 7.5
+    private static let mid = (R + r) / 2
     private struct Piece: Identifiable { var id: String; var s0: Double; var s1: Double; var color: Color; var excl: Double }
 
     var body: some View {
@@ -38,10 +40,11 @@ struct SpendWheel: View {
                         .compositingGroup()
                         .opacity(dim ? 0.25 : 1)
                     if p.excl > 0.001 {
-                        let e1 = max(p.s0 + 0.02, p.s0 + (p.s1 - p.s0) * p.excl)
-                        // one thick rounded line along the outside (98–106 on the Mac's scale), so it's a single solid shade like the Mac's rim
-                        let mid = (Self.R2 + Self.R3) / 2, cap = (Self.R3 - Self.R2) / 2 / mid * 0.6
-                        RimArc(s0: p.s0 + cap, s1: max(p.s0 + cap + 0.001, e1 - cap), radius: mid * k, center: center, progress: progress)
+                        // the rim lines up with the slice's rounded ends, and covers the excluded share of it
+                        let insA = Self.ins / Self.mid, v0 = p.s0 - insA, v1 = p.s1 + insA
+                        let e1 = v0 + (v1 - v0) * p.excl
+                        let rimMid = (Self.R2 + Self.R3) / 2, cap = (Self.R3 - Self.R2) / 2 / rimMid
+                        RimArc(s0: v0 + cap, s1: max(v0 + cap + 0.001, e1 - cap), radius: rimMid * k, center: center, progress: progress)
                             .stroke(Color.primary, style: StrokeStyle(lineWidth: (Self.R3 - Self.R2) * k, lineCap: .round))
                             .opacity(dim ? 0.2 : 0.72)
                     }
@@ -73,7 +76,7 @@ struct SpendWheel: View {
     /// The slice at a point on the wheel, or nil off the ring.
     private func sliceAt(_ pt: CGPoint, center: CGPoint, k: CGFloat) -> String? {
         let dx = pt.x - center.x, dy = pt.y - center.y, dist = (dx * dx + dy * dy).squareRoot()
-        guard dist > (Self.r - 6) * k, dist < (Self.R3 + 6) * k else { return nil }
+        guard dist > (Self.r - 12) * k, dist < (Self.R3 + 8) * k else { return nil }
         var ang = atan2(dy, dx) + .pi / 2; if ang < 0 { ang += 2 * .pi }
         let sum = slices.reduce(0) { $0 + $1.total }; guard sum > 0 else { return nil }; var acc = 0.0
         // thin slices are hard to hit, so pick the slice whose middle is nearest the point (within a small tolerance)
@@ -87,13 +90,13 @@ struct SpendWheel: View {
     private var centerText: some View {
         VStack(spacing: 1) {
             if let s = selectedSlice {
-                Text(WF.money(s.mine)).font(.system(size: 22, weight: .bold)).minimumScaleFactor(0.6).lineLimit(1)
+                Text(WF.money(s.mine)).font(.system(size: 24, weight: .bold)).minimumScaleFactor(0.6).lineLimit(1)
                 Text(s.id).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             } else {
-                Text(centerTop).font(.system(size: 22, weight: .bold)).minimumScaleFactor(0.6).lineLimit(1)
+                Text(centerTop).font(.system(size: 24, weight: .bold)).minimumScaleFactor(0.6).lineLimit(1)
                 ForEach(Array(centerBottom.enumerated()), id: \.offset) { i, l in Text(l).font(.system(size: i == 0 ? 11 : 9.5)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7) }
             }
-        }.frame(width: 96).contentTransition(.numericText())
+        }.frame(width: 112).contentTransition(.numericText())
     }
 
     /// Same slicing as the Mac: a small gap between slices, and each slice inset a little so the rounded stroke fills it back out.
@@ -102,7 +105,11 @@ struct SpendWheel: View {
         var ang = -Double.pi / 2; var out: [Piece] = []
         for s in slices {
             let span = s.total / sum * 2 * .pi; defer { ang += span }
-            let gapA = min(0.034, span * 0.25), s0 = ang + gapA / 2 + Self.ins / 77, s1 = max(s0 + 0.002, ang + span - gapA / 2 - Self.ins / 77)
+            // a gap of about 4 units between slices once their rounded ends are counted
+            let gapA = min(4.0 / Self.mid, span * 0.25)
+            var s0 = ang + gapA / 2 + Self.ins / Self.mid, s1 = ang + span - gapA / 2 - Self.ins / Self.mid
+            // a very small slice becomes a round dot, centered in its own share of the ring
+            if s1 - s0 < 0.002 { let m = ang + span / 2; s0 = m - 0.001; s1 = m + 0.001 }
             out.append(Piece(id: s.id, s0: s0, s1: s1, color: s.color, excl: s.total > 0 ? min(1, max(0, (s.total - s.mine) / s.total)) : 0))
         }
         return out

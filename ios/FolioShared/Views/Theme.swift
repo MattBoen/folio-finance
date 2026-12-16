@@ -350,10 +350,7 @@ extension View {
 struct AppearancePicker: View {
     @AppStorage("appearance") private var appearance = 0
     var body: some View {
-        Picker("Appearance", selection: $appearance) {
-            Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
-        }
-        .pickerStyle(.segmented)
+        SlidingPicker(selection: $appearance, options: [(0, "System"), (1, "Light"), (2, "Dark")])
     }
 }
 

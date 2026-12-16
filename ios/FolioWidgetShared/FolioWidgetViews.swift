@@ -157,26 +157,17 @@ struct WidgetSpendingView: View {
             Text(h ? "Spending hidden" : "Spent \(WF.money(s.spent))" + (left(s).map { " · \($0.0)" } ?? ""))
 
         case .systemSmall:
-            VStack(alignment: .leading, spacing: 0) {
-                Cap(t: month(s))
-                Big(t: WF.hidden(WF.money(s.spent), h), size: 32).padding(.top, 2)
-                if !h, let l = left(s) { Text(l.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(l.1).padding(.top, 1) }
-                Spacer(minLength: 4)
-                HStack(alignment: .bottom) {
-                    Text(stamp(s)).font(.system(size: 9)).foregroundStyle(dim)
-                    Spacer()
-                    donut(s, 54)
-                }
+            // the wheel is the widget: your spend sits in its middle, the month and update time sit above it
+            VStack(spacing: 4) {
+                HStack(alignment: .firstTextBaseline) { Cap(t: month(s)); Spacer(minLength: 4); Text(stamp(s)).font(.system(size: 9)).foregroundStyle(dim) }
+                GeometryReader { g in wheelHero(s, min(g.size.width, g.size.height), hide: h).frame(width: g.size.width, height: g.size.height) }
             }
         case .systemMedium:
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
                     Cap(t: month(s))
-                    Big(t: WF.hidden(WF.money(s.spent), h), size: 30).padding(.top, 2)
-                    if !h, let l = left(s) { Text(l.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(l.1).padding(.top, 1) }
-                    Spacer(minLength: 4)
-                    donut(s, 58)
-                }.frame(width: 112, alignment: .leading)
+                    GeometryReader { g in wheelHero(s, min(g.size.width, g.size.height), hide: h).frame(width: g.size.width, height: g.size.height) }
+                }.frame(width: 112)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack { Cap(t: "Latest"); Spacer(); Text(stamp(s)).font(.system(size: 9)).foregroundStyle(dim) }
                     let rows = Array((s.recent ?? []).prefix(5))
@@ -191,7 +182,7 @@ struct WidgetSpendingView: View {
                         Cap(t: s.monthLabel ?? month(s)); Big(t: WF.hidden(WF.money(s.spent), h), size: 34).padding(.top, 2)
                         if !h, s.budgetTotal > 0, let l = left(s) { Text("\(l.0) of \(WF.money(s.budgetTotal))").font(.system(size: 12, weight: .semibold)).foregroundStyle(l.1) }
                     }
-                    Spacer(); donut(s, 76)
+                    Spacer(); wheelHero(s, 96, hide: h, detail: false)
                 }
                 if let items = s.budgetItems, !items.isEmpty {
                     VStack(spacing: 7) { ForEach(items.sorted { $0.limit > $1.limit }.prefix(4), id: \.name) { budgetBar($0, hide: h) } }
@@ -204,10 +195,32 @@ struct WidgetSpendingView: View {
         }
     }
 
+    /// The wheel with the month and your spend in its middle. `detail` adds what's left of the budget under the amount.
+    private func wheelHero(_ s: WidgetSnapshot, _ size: CGFloat, hide: Bool, detail: Bool = true) -> some View {
+        ZStack {
+            donut(s, size)
+            VStack(spacing: 0) {
+                if !detail, s.budgetTotal <= 0 { Text(month(s).uppercased()).font(.system(size: max(7.5, size * 0.072), weight: .bold)).tracking(0.3).foregroundStyle(dim).lineLimit(1) }
+                if !detail, s.budgetTotal > 0 {
+                    Text(hide ? "••" : "\(Int((s.budgetSpent / s.budgetTotal * 100).rounded()))%").font(.system(size: size * 0.24, weight: .bold, design: .rounded)).foregroundStyle(ink).monospacedDigit()
+                    Text("of budget").font(.system(size: max(8, size * 0.088), weight: .semibold)).foregroundStyle(dim)
+                } else if detail {
+                    Text(WF.hidden(WF.money(s.spent), hide)).font(.system(size: size * 0.2, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                        .minimumScaleFactor(0.55).lineLimit(1).monospacedDigit()
+                    if !hide, let l = left(s) { Text(l.0).font(.system(size: max(8, size * 0.088), weight: .semibold)).foregroundStyle(l.1).lineLimit(1).minimumScaleFactor(0.7) }
+                }
+            }.frame(width: size * 0.62)
+        }.frame(width: size, height: size)
+    }
     private func donut(_ s: WidgetSnapshot, _ size: CGFloat) -> some View {
-        let slices = (s.categories ?? []).filter { $0.total > 0 }.sorted { $0.total > $1.total }
-            .map { SpendWheel.Slice(id: $0.name, total: $0.total, mine: max(0, $0.mine), color: Color(widgetHex: $0.color)) }
-        return SpendWheel(slices: slices).frame(width: size, height: size)
+        let all = (s.categories ?? []).filter { $0.total > 0 }.sorted { $0.total > $1.total }
+        // Slices under 4% of the ring (or past the fifth) are too small to draw cleanly side by side, so they share one gray "Other" slice.
+        let sum = all.reduce(0) { $0 + $1.total }
+        let keep = Array(all.prefix(5).filter { $0.total >= sum * 0.04 }), rest = all.filter { c in !keep.contains { $0.name == c.name } }
+        var slices = keep.map { SpendWheel.Slice(id: $0.name, total: $0.total, mine: max(0, $0.mine), color: Color(widgetHex: $0.color)) }
+        if rest.count == 1, let c = rest.first { slices.append(SpendWheel.Slice(id: c.name, total: c.total, mine: max(0, c.mine), color: Color(widgetHex: c.color))) }
+        else if rest.count > 1 { slices.append(SpendWheel.Slice(id: "Other", total: rest.reduce(0) { $0 + $1.total }, mine: rest.reduce(0) { $0 + max(0, $1.mine) }, color: Color(widgetHex: "#c7c7cc"))) }
+        return SpendWheel(slices: slices, showsCenter: false).frame(width: size, height: size)
     }
     private func purchaseRow(_ t: WidgetSnapshot.Purchase, hide: Bool) -> some View {
         HStack(spacing: 7) {

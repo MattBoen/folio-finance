@@ -337,11 +337,7 @@ struct AddTransactionSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Type", selection: $isIncome) {
-                        Text("Expense").tag(false)
-                        Text("Income").tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                    SlidingPicker(selection: $isIncome, options: [(false, "Expense"), (true, "Income")])
                     .listRowBackground(Color.clear)
                     .listRowInsets(.init())
                 }

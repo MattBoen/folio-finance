@@ -228,6 +228,10 @@ struct PlanView: View {
 struct ProgressBar: View {
     var fraction: Double
     var color: Color
+    /// A lighter fill ahead of the solid one (where a pace would end up).
+    var projected: Double? = nil
+    /// A thin tick, for a line the bar is measured against (the end of a budget).
+    var marker: Double? = nil
     @State private var grown = false
     @State private var leftAt: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -237,7 +241,13 @@ struct ProgressBar: View {
         GeometryReader { geo in
             Capsule().fill(color.opacity(0.18))
                 .overlay(alignment: .leading) {
-                    Capsule().fill(color).frame(width: max(6, geo.size.width * f))
+                    ZStack(alignment: .leading) {
+                        if let projected { Capsule().fill(color.opacity(0.38)).frame(width: max(6, geo.size.width * (grown ? min(max(projected, 0), 1) : 0))) }
+                        Capsule().fill(color).frame(width: max(6, geo.size.width * f))
+                    }
+                }
+                .overlay(alignment: .leading) {
+                    if let marker { Capsule().fill(Color.primary.opacity(0.6)).frame(width: 2, height: 11).offset(x: geo.size.width * min(max(marker, 0), 1) - 1) }
                 }
         }
         .frame(height: 7)

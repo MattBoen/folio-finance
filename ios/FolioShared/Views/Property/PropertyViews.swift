@@ -143,8 +143,8 @@ struct MortgageFormSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("", selection: $mode.animation(.snappy)) { ForEach(modes) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                    SlidingPicker(selection: $mode, values: Array(modes), label: { $0.rawValue })
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
                 if mode == .none {
                     Section { Toggle("It's paid off", isOn: $paidOff).tint(.green) } footer: { Text("All of the value counts as equity.") }
@@ -487,8 +487,8 @@ struct PropertyFormSheet: View {
             Form {
                 if editing == nil {
                     Section {
-                        Picker("", selection: $kind.animation(.snappy)) { Text("Home").tag("home"); Text("Watch").tag("watch"); Text("Other item").tag("item") }
-                            .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                        SlidingPicker(selection: $kind, options: [("home", "Home"), ("watch", "Watch"), ("item", "Other item")])
+                            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                     }
                 }
                 Section {

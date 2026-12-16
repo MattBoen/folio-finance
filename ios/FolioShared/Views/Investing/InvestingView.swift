@@ -19,13 +19,27 @@ struct InvestingView: View {
     /// All three years, loaded once; switching ranges just trims it, so it's instant.
     @State private var allPoints: [Pt] = []
     @State private var selectedDate: Date?
+    @State private var flows: [ChartFlow] = []
+    @State private var stats: [String: ChartStat] = [:]
+    /// Curves for 1D, 3Y and 5Y (Folio Desktop only), which the daily snapshots can't draw.
+    @State private var extra: [String: [Pt]] = [:]
 
     /// Daily snapshots, so the shortest range is a month; a day view would have nothing to draw.
     enum Span: String, CaseIterable, Identifiable {
-        case month = "1M", threeMonths = "3M", ytd = "YTD", year = "1Y", threeYears = "3Y"
+        case day = "1D", month = "1M", threeMonths = "3M", ytd = "YTD", year = "1Y", threeYears = "3Y", fiveYears = "5Y"
         var id: String { rawValue }
+        /// The pills shown. Folio Desktop matches the Mac's Growth chart; Folio keeps what its daily history can draw.
+        static var shown: [Span] {
+            #if PERSONAL
+            [.day, .month, .ytd, .year, .threeYears, .fiveYears]
+            #else
+            [.month, .threeMonths, .ytd, .year, .threeYears]
+            #endif
+        }
         var days: Int {
             switch self {
+            case .day: 1
+            case .fiveYears: 1825
             case .month: 30
             case .threeMonths: 90
             case .year: 365
@@ -42,6 +56,7 @@ struct InvestingView: View {
     }
 
     private var points: [Pt] {
+        if let e = extra[range.rawValue], e.count >= 2 { return e }
         let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast
         return allPoints.filter { $0.date >= cutoff }
     }
@@ -137,6 +152,8 @@ struct InvestingView: View {
             .sorted { $0.0 < $1.0 }
             // Keyed by day so the line keeps its shape when the range changes.
             .map { Pt(id: Int($0.0.timeIntervalSince1970), date: $0.0, value: $0.1) }
+        flows = r.flows ?? []; stats = r.stats ?? [:]
+        extra = (r.extra ?? [:]).mapValues { $0.map { Pt(id: Int($0.t), date: Date(timeIntervalSince1970: $0.t), value: $0.v) } }
         withAnimation(Motion.spring) { allPoints = pts }
     }
 
@@ -152,14 +169,17 @@ struct InvestingView: View {
         let lo = points.map(\.value).min() ?? 0
         let hi = points.map(\.value).max() ?? 1
         let pad = max(1, (hi - lo) * 0.18)
-        let change = (points.last?.value ?? 0) - (points.first?.value ?? 0)
+        let ownCurve = extra[range.rawValue] != nil // 1D, 3Y and 5Y come from the Mac as finished curves: no deposit marks or adjustments
+        let marks = ownCurve ? [] : flowMarks(flows, from: points.first?.date)
+        let mw: (change: Double, pct: Double?)? = stats[range.rawValue].map { ($0.change, $0.pct) }
+            ?? points.first.flatMap { f in points.last.flatMap { l in moneyWeightedGain(first: (f.date, f.value), last: (l.date, l.value), flows: ownCurve ? [] : flows.compactMap { x in parseDay(x.date).map { ($0, x.amount) } }).map { ($0.change, Optional($0.pct)) } } }
+        let change = mw?.change ?? ((points.last?.value ?? 0) - (points.first?.value ?? 0))
         return Card {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("Range", selection: $range) {
-                    ForEach(Span.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                SlidingPicker(selection: $range, values: Span.shown, label: { $0.rawValue })
 
+                PillSwap(key: range) {
+                    VStack(alignment: .leading, spacing: 12) {
                 if points.count >= 2, let shown {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -169,13 +189,16 @@ struct InvestingView: View {
                                 .sensitive()
                             CountingText(selectedDate != nil
                                  ? shown.date.formatted(.dateTime.month(.wide).day().year())
-                                 : "\(change >= 0 ? "Up" : "Down") \(money(abs(change))) over this period")
+                                 : "\(change >= 0 ? "Up" : "Down") \(money(abs(change))) \(range == .day ? "today" : "over this period")" + (marks.isEmpty ? "" : ", not counting money you added"))
                                 .font(.caption).foregroundStyle(.secondary).sensitive()
                         }
                         Spacer(minLength: 8)
-                        PeriodChangeBadge(first: points.first?.value ?? 0, last: points.last?.value ?? 0)
+                        PeriodChangeBadge(first: points.first?.value ?? 0, last: points.last?.value ?? 0, pct: mw?.pct)
                     }
                     Chart {
+                        ForEach(Array(marks.enumerated()), id: \.offset) { _, m in
+                            RuleMark(x: .value("Added", m.date)).foregroundStyle(.secondary.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                        }
                         ForEach(points) { p in
                             AreaMark(x: .value("Date", p.date), yStart: .value("Base", lo - pad), yEnd: .value("Invested", p.value))
                                 .foregroundStyle(LinearGradient(colors: [Color.purple.opacity(0.30), Color.purple.opacity(0.02)], startPoint: .top, endPoint: .bottom))
@@ -201,7 +224,9 @@ struct InvestingView: View {
                     }
                     .chartXAxis {
                         AxisMarks(values: axisDates(points.map(\.date))) { _ in
-                            AxisValueLabel(format: range == .threeYears || range == .year
+                            AxisValueLabel(format: range == .day
+                                           ? .dateTime.hour()
+                                           : range == .threeYears || range == .fiveYears || range == .year
                                            ? .dateTime.month(.abbreviated).year(.twoDigits)
                                            : .dateTime.month(.abbreviated).day(),
                                            anchor: .top)
@@ -215,6 +240,8 @@ struct InvestingView: View {
                     Label("History builds up daily. Check back soon for your trend line.", systemImage: "clock")
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.vertical, 8)
+                }
+                    }
                 }
             }
         }

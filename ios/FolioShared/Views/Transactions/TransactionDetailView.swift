@@ -864,10 +864,7 @@ struct CustomSplitSheet: View {
                     LabeledContent("Total", value: money(full, cents: true))
                 }
                 Section {
-                    Picker("Enter as", selection: $mode.animation(.smooth)) {
-                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    SlidingPicker(selection: $mode, values: Array(Mode.allCases), label: { $0.rawValue })
                     .listRowBackground(Color.clear).listRowInsets(.init())
                 }
                 Section {

@@ -324,15 +324,12 @@ struct SpendingView: View {
     private var donutCard: some View {
         let list = wheelSlices
         let focus = list.first { $0.id == wheelSelected }
-        // "$X of your $Y total was excluded", for the whole month or just the slice you picked.
-        let excl = focus.map { $0.total - $0.mine } ?? excludedTotal
-        let whole = focus?.total ?? (spent + excludedTotal)
         return Card {
             VStack(spacing: 14) {
                 SpendWheel(slices: list, selected: wheelSelected, showsCenter: false)
                 // A new month (or a different set of categories) gets a fresh chart.
                 .id(chartKey(list))
-                .frame(height: 260)
+                .frame(height: 300)
                 .scaleEffect(donutIn ? 1 : 0.7)
                 .rotationEffect(.degrees(donutIn ? 0 : -110))
                 .opacity(donutIn ? 1 : 0)
@@ -344,70 +341,63 @@ struct SpendingView: View {
                 .onDisappear { donutLeftAt = Date() }
                 .onChange(of: active) { _, now in if now { donutIn = false; spinIn() } }
                 .overlay {
-                    // Same middle as the Mac's wheel: your spend, what it's out of, and the change vs last month
-                    let pct = wheelChange(focus), up = (pct ?? 0) > 0.005, down = (pct ?? 0) < -0.005
-                    let tint: Color = up ? .down : down ? .up : .secondary
-                    let prev = (Calendar.current.date(byAdding: .month, value: -1, to: month) ?? month).formatted(.dateTime.month(.abbreviated))
+                    // The middle of the wheel: your spend and what it's out of. The change vs last month sits under the wheel.
                     VStack(spacing: 2) {
                         CountUpText(value: focus?.mine ?? spent)
-                            .font(.system(size: 28, weight: .bold)).monospacedDigit()
+                            .font(.system(size: 40, weight: .bold)).monospacedDigit()
                             .minimumScaleFactor(0.6).lineLimit(1)
                             .sensitive()
                         Text(focus.map { "\($0.id) · yours" } ?? "your spend")
-                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                            .font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                         Text("of \(money(focus?.total ?? (spent + excludedTotal))) total")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                             .sensitive()
-                        if let pct, pct.isFinite {
-                            Text("\(up ? "▲ " : down ? "▼ " : "")\(Int((abs(pct) * 100).rounded()))% vs \(prev)")
-                                .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                                .foregroundStyle(tint)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(tint.opacity(0.13), in: Capsule())
-                                .padding(.top, 3)
-                        }
                     }
-                    .frame(width: 128)
+                    .frame(width: 170)
                     .allowsHitTesting(false)
                     .animation(.snappy, value: selected)
                 }
-                if excl > 0.005 {
-                    HStack(spacing: 8) {
-                        // The little dark arc, so the legend matches the wheel.
-                        Capsule().fill(Color.primary.opacity(0.72)).frame(width: 16, height: 4)
-                        Text("\(money(excl)) of your \(money(whole)) \(focus.map { "\($0.id) " } ?? "")total was excluded")
-                            .font(.caption).foregroundStyle(.secondary).sensitive()
-                            .multilineTextAlignment(.leading)
-                    }
-                    .animation(.snappy, value: selected)
+                // Your spend against last month through the same day (so a half-finished month isn't compared with a whole one).
+                if let pct = wheelChange(focus), pct.isFinite {
+                    let up = pct > 0.005, down = pct < -0.005
+                    let tint: Color = up ? .down : down ? .up : .secondary
+                    let prev = (Calendar.current.date(byAdding: .month, value: -1, to: month) ?? month).formatted(.dateTime.month(.abbreviated))
+                    Text("\(up ? "▲ " : down ? "▼ " : "")\(Int((abs(pct) * 100).rounded()))% vs \(prev)\(isCurrentMonth ? " so far" : "")")
+                        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(tint.opacity(0.13), in: Capsule())
+                        .animation(.snappy, value: selected)
+                        .frame(maxWidth: .infinity)
                 }
-                if isCurrentMonth, spent > 0 { paceView }
+                // With no budget yet, the pace line stays here; with one, it lives in the Budget tile.
+                if isCurrentMonth, spent > 0, !hasBudget { paceView(limit: nil) }
             }
         }
     }
 
     /// "On pace for $X this month", same as the Mac: what you've spent so far, stretched over the whole month.
-    private var paceView: some View {
+    private func paceNote(spent: Double, day: Int, days: Int, projected: Double, limit: Double?) -> String {
+        var t = "\(money(spent)) so far · day \(day) of \(days) · \(money(spent / Double(max(day, 1))))/day"
+        if let limit, projected > limit { t += " · \(money(projected - limit)) over budget" }
+        return t
+    }
+    private func paceView(limit: Double?) -> some View {
         let cal = Calendar.current, now = Date()
         let day = cal.component(.day, from: now), days = cal.range(of: .day, in: .month, for: now)?.count ?? 30
         let projected = spent / Double(max(day, 1)) * Double(days)
-        let top = max(projected, spent) * 1.04, blue = Color(hex: 0x2A78D6)
-        return VStack(alignment: .leading, spacing: 7) {
+        let top = max(projected, spent, limit ?? 0) * 1.04, blue = Color(hex: 0x2A78D6), overBudget = limit.map { projected > $0 } ?? false
+        let tint = limit.map { Self.barColor(projected, $0) } ?? blue
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("On pace for").font(.footnote).foregroundStyle(.secondary)
-                Text(money(projected)).font(.title3.weight(.bold)).foregroundStyle(blue).monospacedDigit().sensitive()
+                Text(money(projected)).font(.headline.weight(.bold)).foregroundStyle(overBudget ? Color.down : .primary).monospacedDigit().sensitive()
                     .contentTransition(.numericText())
                 Text("this month").font(.footnote).foregroundStyle(.secondary)
             }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.gray.opacity(0.18))
-                    Capsule().fill(blue.opacity(0.28)).frame(width: g.size.width * min(1, projected / top))
-                    Capsule().fill(blue).frame(width: g.size.width * min(1, spent / top))
-                }
-            }
-            .frame(height: 9)
-            Text("\(money(spent)) so far · day \(day) of \(days) · \(spent / Double(max(day, 1)), format: .currency(code: "USD"))/day")
+            // the same bar as everywhere else in the app (7 pt), with a lighter fill for where the pace ends up
+            ProgressBar(fraction: spent / top, color: tint, projected: projected / top, marker: limit.map { $0 / top })
+            Text(paceNote(spent: spent, day: day, days: days, projected: projected, limit: limit))
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit().sensitive()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -465,6 +455,10 @@ struct SpendingView: View {
                         if over > 0 { Text(" · \(over) categor\(over == 1 ? "y" : "ies") over").foregroundStyle(Color.down) }
                     }
                     .font(.caption).lineLimit(1).minimumScaleFactor(0.8).sensitive()
+                    if isCurrentMonth, spent > 0 {
+                        Divider().padding(.vertical, 4)
+                        paceView(limit: total)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -668,10 +662,9 @@ struct SpendingView: View {
             BudgetBreakdown(budgets: budgetLines, month: month) { handOffToEditor() }
         case .spent:
             let list = slices
-            let change: String? = previousSpent > 0 ? {
-                let c = (spent - previousSpent) / previousSpent
-                return "\(Int((abs(c) * 100).rounded()))% \(c <= 0 ? "less" : "more") than last month"
-            }() : nil
+            let change: String? = wheelChange(nil).map { c in
+                "\(Int((abs(c) * 100).rounded()))% \(c <= 0 ? "less" : "more") than last month\(isCurrentMonth ? " at this point" : "")"
+            }
             BreakdownSheet(
                 title: "Spent in \(monthName)", headline: money(spent), caption: change, tone: .spending,
                 sections: [BreakdownSection(title: "By category", rows: list.map { s in

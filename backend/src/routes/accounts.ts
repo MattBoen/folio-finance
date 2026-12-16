@@ -9,6 +9,7 @@ import { takeNetWorthSnapshot } from "../services/plaid-sync.js";
 import { refreshVehicleValues } from "../services/vehicle-values.js";
 import { refreshProperties, removeOwnedMortgage } from "../services/properties.js";
 import { accountInvestedHistory } from "../services/investment-history.js";
+import { ensureLiveInvestments } from "../services/live-prices.js";
 
 const router = new Hono();
 
@@ -41,6 +42,7 @@ export async function loadAccount(userId: string, id: string) {
 // ── List accounts ─────────────────────────────────────────────────────────────
 router.get("/", requireAuth, async (c) => {
   const { userId } = c.get("auth");
+  await ensureLiveInvestments(userId); // investment balances follow live prices while the market is open
   // Cars with a known yearly mileage keep their value current as time passes.
   const carsMoved = await refreshVehicleValues(userId).catch(() => false);
   // Homes follow their ZIP area's price index; mortgages typed from a statement are paid down on each due date.
@@ -216,6 +218,7 @@ router.get(
     const { userId } = c.get("auth");
     const { days } = c.req.valid("query");
     const id = c.req.param("id");
+    await ensureLiveInvestments(userId);
     const [acct] = await db
       .select({ id: accounts.id, balance: accounts.balanceCurrent })
       .from(accounts)

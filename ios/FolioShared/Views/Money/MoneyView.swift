@@ -33,10 +33,7 @@ struct MoneyView: View {
             }
             .animation(Motion.spring, value: segment)
             .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Show", selection: Binding(get: { segment }, set: { segmentRaw = $0.rawValue })) {
-                    ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                SlidingPicker(selection: Binding(get: { segment }, set: { segmentRaw = $0.rawValue }), values: Array(Segment.allCases), label: { $0.rawValue })
                 .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 16)
                 // No bar: the page's own colour sits behind the switch, so cards slide away under it.
                 .background { PinnedBandBackground(tone: segment == .transactions ? .activity : .accounts) }

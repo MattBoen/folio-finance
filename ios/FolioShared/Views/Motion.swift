@@ -319,10 +319,12 @@ struct SkeletonRows: View {
 struct PeriodChangeBadge: View {
     let first: Double
     let last: Double
+    /// When deposits are known, the gain with them left out (a fraction, 0.05 = 5%).
+    var pct: Double? = nil
 
     var body: some View {
-        if abs(first) > 0.5 {
-            let pct = (last - first) / abs(first) * 100
+        if abs(first) > 0.5 || pct != nil {
+            let pct = self.pct.map { $0 * 100 } ?? (last - first) / abs(first) * 100
             let up = pct >= 0
             Label(String(format: "%@%.1f%%", up ? "+" : "−", abs(pct)), systemImage: up ? "arrow.up.right" : "arrow.down.right")
                 .font(.subheadline.weight(.semibold)).monospacedDigit()

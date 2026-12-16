@@ -230,11 +230,10 @@ struct OverviewView: View {
         let pad = max(1, (hi - lo) * 0.18)
         return Card {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("Range", selection: $range) {
-                    ForEach(Span.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                SlidingPicker(selection: $range, values: Span.allCases, label: { $0.rawValue })
 
+                PillSwap(key: range) {
+                    VStack(alignment: .leading, spacing: 12) {
                 if points.count >= 2, let shown {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -287,6 +286,8 @@ struct OverviewView: View {
                     Label("History builds up daily. Check back tomorrow for your trend line.", systemImage: "clock")
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.vertical, 8)
+                }
+                    }
                 }
             }
         }
