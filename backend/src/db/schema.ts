@@ -206,7 +206,7 @@ export const userSettings = pgTable("user_settings", {
   // and Folio's own picks (saved so the AI only runs again when your accounts change).
   emergencyIncluded: jsonb("emergency_included").$type<Record<string, boolean>>(),
   emergencyBasis: text("emergency_basis"),
-  // Savings rate's spending yardstick. Empty means "the same as the emergency fund".
+  // No longer used (the savings rate was removed). Kept so the column and old rows stay valid.
   savingsBasis: text("savings_basis"),
   // Card limits you typed in, by account id, or "none" for a charge card with no preset limit.
   // Which income streams count toward your usual monthly income, by stream key (your switches on the Income screen).

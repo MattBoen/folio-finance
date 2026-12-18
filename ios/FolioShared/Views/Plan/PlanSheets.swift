@@ -16,11 +16,10 @@ enum PlanSheetKind: Identifiable {
 }
 
 enum HealthMetric: String, CaseIterable {
-    case savings, emergency, credit, debt
+    case emergency, credit, debt
 
     var title: String {
         switch self {
-        case .savings: "Savings rate"
         case .emergency: "Emergency fund"
         case .credit: "Credit use"
         case .debt: "Debt payments"
@@ -29,7 +28,6 @@ enum HealthMetric: String, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .savings: "banknote.fill"
         case .emergency: "lifepreserver.fill"
         case .credit: "creditcard.fill"
         case .debt: "building.columns.fill"
@@ -39,7 +37,6 @@ enum HealthMetric: String, CaseIterable {
     /// Fractions (0.15 = 15%) or months for the emergency fund.
     func value(_ h: Insights.Health) -> Double? {
         switch self {
-        case .savings: h.savingsRate
         case .emergency: h.emergencyFundMonths
         case .credit: h.creditUtilization
         case .debt: h.debtPaymentRatio
@@ -53,7 +50,6 @@ enum HealthMetric: String, CaseIterable {
     /// Strong / Okay / Needs care boundaries, matching the tiles on the Budget tab.
     var ladder: [(label: String, range: String, color: Color)] {
         switch self {
-        case .savings: [("Strong", "15% or more", .green), ("Okay", "5% to 15%", .orange), ("Needs care", "Under 5%", .red)]
         case .emergency: [("Strong", "3 months or more", .green), ("Okay", "1 to 3 months", .orange), ("Needs care", "Under 1 month", .red)]
         case .credit: [("Strong", "10% or less", .green), ("Okay", "10% to 30%", .orange), ("Needs care", "Over 30%", .red)]
         case .debt: [("Strong", "20% or less", .green), ("Okay", "20% to 36%", .orange), ("Needs care", "Over 36%", .red)]
@@ -63,7 +59,6 @@ enum HealthMetric: String, CaseIterable {
     /// Index into `ladder` for a value (0 strong, 1 okay, 2 needs care).
     func level(_ v: Double) -> Int {
         switch self {
-        case .savings: v >= 0.15 ? 0 : v >= 0.05 ? 1 : 2
         case .emergency: v >= 3 ? 0 : v >= 1 ? 1 : 2
         case .credit: v <= 0.10 ? 0 : v <= 0.30 ? 1 : 2
         case .debt: v <= 0.20 ? 0 : v <= 0.36 ? 1 : 2
@@ -351,7 +346,6 @@ struct HealthBreakdown: View {
 
     private var what: String {
         switch metric {
-        case .savings: "The share of your income you keep after spending."
         case .emergency: "How many months of usual spending your cash would cover."
         case .credit: "How much of your credit card limits you're using."
         case .debt: "How much of your income goes to loan and card payments."
@@ -361,13 +355,6 @@ struct HealthBreakdown: View {
     private func workings(income: Double, spending: Double) -> [BreakdownRow] {
         let h = insights.health
         switch metric {
-        case .savings:
-            guard income > 0 else { return [BreakdownRow(title: "Needs your income first", subtitle: "Add or confirm your income at the top of Money health.", value: "")] }
-            return [
-                BreakdownRow(title: "Income", subtitle: insights.income.source == "manual" ? "The amount you entered" : "From your regular deposits, per month", value: money(income)),
-                BreakdownRow(title: "Usual spending", subtitle: insights.outflow.window.map { "Average per month, \(shortDate($0.from)) to \(shortDate($0.to))" } ?? "Average per month", value: "−" + money(spending)),
-                BreakdownRow(title: "Left over", subtitle: "Left over ÷ income", value: money(income - spending), valueColor: income - spending >= 0 ? .green : .red),
-            ]
         case .emergency:
             guard let m = h.emergencyFundMonths else { return [BreakdownRow(title: "Needs some spending history", value: "")] }
             let cashRows = (h.inputs?.cashAccounts ?? []).map { a in
@@ -408,9 +395,6 @@ struct HealthBreakdown: View {
     private func suggestion(level: Int?) -> String {
         guard let level else { return "Once there's a bit more activity, this fills in on its own." }
         switch (metric, level) {
-        case (.savings, 0): return "You're keeping a healthy share. Some people put the extra toward long-term goals."
-        case (.savings, 1): return "A small, automatic transfer on payday is a common way to nudge this up."
-        case (.savings, _): return "Looking at your biggest flexible category is a common first step."
         case (.emergency, 0): return "You're well covered. Cash beyond six months or so is sometimes put to other uses."
         case (.emergency, 1): return "Many people build toward three months of spending, one step at a time."
         case (.emergency, _): return "Even a month of spending set aside can take a lot of pressure off."

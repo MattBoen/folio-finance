@@ -9,7 +9,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { getCreditUse, saveCreditLimits } from "../services/credit-use.js";
 import { getIncome, saveIncomeIncluded } from "../services/income-sources.js";
-import { BASES, getEmergencyFund, getSavingsRate, saveEmergencyFund, saveSavingsRate } from "../services/emergency-fund.js";
+import { BASES, getEmergencyFund, saveEmergencyFund } from "../services/emergency-fund.js";
 
 const router = new Hono();
 
@@ -31,9 +31,6 @@ router.get("/", requireAuth, async (c) => {
     insights.health.inputs.liquid = ef.total;
     insights.health.inputs.cashAccounts = ef.accounts.filter((a) => a.included).map((a) => ({ name: a.name, balance: a.balance, kind: a.kind === "savings" ? "savings" : "cash" }));
   }
-  // Savings rate uses the same spending yardstick as its own screen (the emergency fund's, unless you changed it).
-  const sr = await getSavingsRate(userId).catch(() => null);
-  if (sr) insights.health.savingsRate = sr.rate;
   // Credit use counts limits you typed in, too.
   const cu = await getCreditUse(userId).catch(() => null);
   if (cu) {
@@ -78,22 +75,6 @@ router.get("/holdings", requireAuth, async (c) => {
   await ensureLiveInvestments(userId);
   return c.json(summarizeHoldings(applyQuotes(await currentHoldings(userId), cachedQuotes())));
 });
-
-// Savings rate: income, the spending it's measured against, and what's left. Spending follows the emergency fund unless changed.
-router.get("/savings-rate", requireAuth, async (c) => {
-  const { userId } = c.get("auth");
-  return c.json(await getSavingsRate(userId));
-});
-
-router.put(
-  "/savings-rate",
-  requireAuth,
-  zValidator("json", z.object({ basis: z.enum(["essentials", "usual", "budget", "match"]) })),
-  async (c) => {
-    const { userId } = c.get("auth");
-    return c.json(await saveSavingsRate(userId, c.req.valid("json").basis as Parameters<typeof saveSavingsRate>[1]));
-  }
-);
 
 // Income: every kind of money coming in, sorted like your tax forms, with switches for what counts.
 router.get("/income", requireAuth, async (c) => {

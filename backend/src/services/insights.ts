@@ -322,7 +322,6 @@ export function buildInsights(input: InsightsInput) {
 
   const health = {
     inputs,
-    savingsRate: income.monthly > 0 && outflow.monthlyAverage > 0 ? r2((income.monthly - outflow.monthlyAverage) / income.monthly) : null,
     emergencyFundMonths: outflow.monthlyAverage > 0 && liquid > 0 ? Math.round((liquid / outflow.monthlyAverage) * 10) / 10 : null,
     creditUtilization: utilization == null ? null : r2(utilization),
     debtPaymentRatio: income.monthly > 0 && debtMonthly > 0 ? r2(debtMonthly / income.monthly) : null,
@@ -350,7 +349,7 @@ export function buildInsights(input: InsightsInput) {
 }
 
 interface NoteCtx {
-  health: { savingsRate: number | null; emergencyFundMonths: number | null; creditUtilization: number | null };
+  health: { emergencyFundMonths: number | null; creditUtilization: number | null };
   income: IncomeResult; invested: number; liquid: number; birthYear: number | null; nowYear: number; outflowMonthly: number; hasAccounts: boolean;
 }
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -363,12 +362,6 @@ export function buildNotes(c: NoteCtx) {
     if (m < 3) notes.push({ id: "emergency-fund", title: "Emergency cushion", detail: `Your cash covers about ${m} months of spending. Many people aim for 3–6 months.`, tone: "attention" });
     else if (m <= 6) notes.push({ id: "emergency-fund", title: "Emergency cushion", detail: `Your cash covers about ${m} months of spending, within the 3–6 months many people aim for.`, tone: "good" });
     else notes.push({ id: "cash-drag", title: "Cash above a typical cushion", detail: `Your cash covers about ${m} months of spending. Cash beyond roughly 6 months may earn less than other options, so many people put the extra toward retirement or other goals.`, tone: "info" });
-  }
-  const sr = c.health.savingsRate;
-  if (sr != null) {
-    if (sr >= 0.2) notes.push({ id: "savings-rate", title: "Savings rate", detail: `You're keeping about ${pct(sr)} of income. Many people aim for 15–20% or more.`, tone: "good" });
-    else if (sr < 0.05) notes.push({ id: "savings-rate", title: "Savings rate", detail: `You're keeping about ${pct(Math.max(sr, 0))} of income. Many people aim for 15–20%, and small trims in flexible categories can help.`, tone: "attention" });
-    else notes.push({ id: "savings-rate", title: "Savings rate", detail: `You're keeping about ${pct(sr)} of income. Many people aim for 15–20% or more.`, tone: "info" });
   }
   const u = c.health.creditUtilization;
   if (u != null) {

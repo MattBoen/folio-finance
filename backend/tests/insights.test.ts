@@ -146,11 +146,10 @@ describe("buildInsights", () => {
   ];
   const spend = ["2026-08-05", "2026-09-05", "2026-10-05"].map((d) => tx(d, 3000, "Landlord Rent", "Home"));
 
-  it("computes savings rate, emergency fund, utilization and allocation", () => {
+  it("computes emergency fund, utilization and allocation", () => {
     const r = buildInsights({ txns: spend, accounts, now: NOW, incomeOverride: 5000, birthYear: 1990 });
     const o = r.outflow.monthlyAverage;
     expect(r.income.source).toBe("manual");
-    expect(r.health.savingsRate).toBeCloseTo((5000 - o) / 5000, 2);
     expect(r.health.emergencyFundMonths).toBeCloseTo(18000 / o, 1);
     expect(r.health.creditUtilization).toBe(0.15);
     expect(r.investing.totalInvested).toBe(50000);
@@ -171,7 +170,7 @@ describe("buildInsights", () => {
     expect(r.income).toEqual({ monthly: 0, source: "none", confidence: "none", sources: [], deposits: [] });
     expect(r.outflow).toEqual({ monthlyAverage: 0, fixed: 0, variable: 0, byCategory: [] });
     expect(r.budget).toEqual({ total: 0, items: [] });
-    expect(r.health).toEqual({ savingsRate: null, emergencyFundMonths: null, creditUtilization: null, debtPaymentRatio: null, inputs: { cashAccounts: [], liquid: 0, cards: [], debtPayments: [], debtMonthly: 0 } });
+    expect(r.health).toEqual({ emergencyFundMonths: null, creditUtilization: null, debtPaymentRatio: null, inputs: { cashAccounts: [], liquid: 0, cards: [], debtPayments: [], debtMonthly: 0 } });
     expect(r.investing).toEqual({ totalInvested: 0, allocation: [], notes: [] });
     expect(r.dataQuality).toEqual({ monthsOfData: 0, transactionCount: 0 });
   });

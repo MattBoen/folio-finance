@@ -53,7 +53,7 @@ struct AskView: View {
     private let suggestions = [
         "What's my budget?",
         "How much did I spend on dining this month?",
-        "What's my savings rate?",
+        "What's my emergency fund?",
         "How am I doing vs the S&P 500?",
         "Can you raise my groceries budget?",
     ]
@@ -102,7 +102,7 @@ struct AskView: View {
                     Text("Plain questions, answers from your own numbers. It can suggest a change, like a bigger budget, but only makes it when you tap Confirm.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(["How much did I spend on dining this month?", "Am I on track with my budget?", "What's my savings rate?"], id: \.self) { q in
+                        ForEach(["How much did I spend on dining this month?", "Am I on track with my budget?", "How long would my cash last?"], id: \.self) { q in
                             Label(q, systemImage: "text.bubble").font(.footnote).foregroundStyle(.primary.opacity(0.8))
                         }
                     }

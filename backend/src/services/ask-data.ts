@@ -186,7 +186,6 @@ export async function getInvestments(userId: string) {
     investmentAccounts: list.slice(0, 20).map((a) => ({ name: a.name, balance: a.balance, institution: a.institution })),
     allocation: i.investing.allocation,
     notes: i.investing.notes.slice(0, 5).map((n) => ({ title: n.title, detail: n.detail })),
-    savingsRate: i.health.savingsRate,
   };
 }
 

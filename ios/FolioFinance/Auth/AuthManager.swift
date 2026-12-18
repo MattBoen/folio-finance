@@ -399,7 +399,7 @@ enum DemoData {
         "budget": ["total": 3560, "items": [["category": "Home", "amount": 1850], ["category": "Groceries", "amount": 760],
                                            ["category": "Dining", "amount": 220], ["category": "Transport", "amount": 280],
                                            ["category": "Bills & Utilities", "amount": 200], ["category": "Shopping", "amount": 250]]],
-        "health": ["savingsRate": 0.40, "emergencyFundMonths": 6.2, "creditUtilization": 0.12, "debtPaymentRatio": 0.09,
+        "health": ["emergencyFundMonths": 6.2, "creditUtilization": 0.12, "debtPaymentRatio": 0.09,
                    "inputs": ["cashAccounts": [["name": "Everyday Checking", "balance": 4820.44, "kind": "cash"],
                                                ["name": "High-Yield Savings", "balance": 18500, "kind": "savings"]],
                               "liquid": 23320.44,
@@ -453,8 +453,8 @@ enum DemoData {
         }
         if last.contains("saving") || last.contains("invest") {
             return [
-                "answer": "You're keeping about 40% of your income this month, well above the 15% many people aim for. Most of the rest sits in investments and savings.",
-                "facts": [["label": "Income this month", "value": "$6,300"], ["label": "Spent this month", "value": "$3,770"], ["label": "Savings rate", "value": "40%"]],
+                "answer": "Income this month is about $6,300 and spending about $3,770, so roughly $2,530 is left over. Most of the rest sits in investments and savings.",
+                "facts": [["label": "Income this month", "value": "$6,300"], ["label": "Spent this month", "value": "$3,770"]],
             ]
         }
         if last.contains("dining") || last.contains("restaurant") || last.contains("coffee") {

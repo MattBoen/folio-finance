@@ -219,7 +219,7 @@ struct InvestingView: View {
                     .chartYAxis {
                         AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
                             AxisGridLine()
-                            AxisValueLabel { if let x = v.as(Double.self) { CountingText(folioCompact(x)) } }
+                            AxisValueLabel { if let x = v.as(Double.self) { Text(folioCompact(x)) } }
                         }
                     }
                     .chartXAxis {
@@ -375,7 +375,6 @@ struct InvestingView: View {
     private func action(for n: Insights.Note) -> (label: String, run: NoteAction)? {
         switch n.id {
         case "emergency-fund", "cash-drag", "card-utilization": ("See your accounts", .accounts)
-        case "savings-rate": ("See your spending", .spending)
         case "add-age": ("Add your age", .age)
         default: nil
         }

@@ -195,44 +195,6 @@ export async function getEmergencyFund(userId: string) {
   return fundFrom(await loadContext(userId));
 }
 
-/** Savings rate: income minus spending, as a share of income. Spending is measured the same way as the
- *  emergency fund unless you pick something else for it. */
-export function savingsSummary(income: { monthly: number; source: string }, monthly: { essentials: number; usual: number; budget: number | null },
-  fundBasis: Basis, own: Basis | null) {
-  let basis = own ?? fundBasis;
-  if (basis === "budget" && !monthly.budget) basis = "essentials";
-  if (basis === "essentials" && monthly.essentials <= 0) basis = "usual";
-  const spend = basis === "budget" ? monthly.budget ?? 0 : basis === "usual" ? monthly.usual : monthly.essentials;
-  const rate = income.monthly > 0 && spend > 0 ? Math.max(-1, Math.min(1, (income.monthly - spend) / income.monthly)) : null;
-  return {
-    income: r2(income.monthly),
-    incomeSource: income.source,
-    basis,
-    followsFund: own == null,
-    fundBasis,
-    monthly: { essentials: r2(monthly.essentials), usual: r2(monthly.usual), budget: monthly.budget == null ? null : r2(monthly.budget) },
-    spending: r2(spend),
-    leftOver: r2(income.monthly - spend),
-    rate: rate == null ? null : r2(rate),
-  };
-}
-
-export async function getSavingsRate(userId: string) {
-  const c = await loadContext(userId);
-  const fund = fundFrom(c);
-  const inc = await getIncome(userId);
-  const income = { monthly: inc.monthly, source: inc.source };
-  const own = BASES.includes(c.settings?.savingsBasis as Basis) ? (c.settings!.savingsBasis as Basis) : null;
-  return savingsSummary(income, c.monthly, fund.basis, own);
-}
-
-/** `basis: "match"` goes back to following the emergency fund. */
-export async function saveSavingsRate(userId: string, basis: Basis | "match") {
-  const set = { savingsBasis: basis === "match" ? null : basis, updatedAt: new Date() };
-  await db.insert(userSettings).values({ userId, ...set }).onConflictDoUpdate({ target: userSettings.userId, set });
-  return getSavingsRate(userId);
-}
-
 /** Saves Folio's AI picks for this exact set of accounts. */
 export async function savePicks(userId: string, cash: CashAccount[], found: Record<string, Pick>) {
   const picks: Picks = { signature: signatureOf(cash), at: new Date().toISOString(), by: "ai", picks: found };

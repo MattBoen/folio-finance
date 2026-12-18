@@ -72,7 +72,6 @@ struct Insights: Decodable, Sendable {
 
     /// Ratios are fractions (0.18 = 18%). Nil means there isn't enough data to say.
     struct Health: Decodable, Sendable {
-        let savingsRate: Double?
         let emergencyFundMonths: Double?
         let creditUtilization: Double?
         let debtPaymentRatio: Double?

@@ -270,7 +270,7 @@ struct OverviewView: View {
                     .chartYAxis {
                         AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
                             AxisGridLine()
-                            AxisValueLabel { if let x = v.as(Double.self) { CountingText(folioCompact(x)) } }
+                            AxisValueLabel { if let x = v.as(Double.self) { Text(folioCompact(x)) } }
                         }
                     }
                     .chartXAxis {
@@ -439,7 +439,7 @@ struct OverviewView: View {
 
     // MARK: Money health
 
-    /// The four health scores at a glance; tap for income, usual spending and how each score is worked out.
+    /// The health scores at a glance; tap for income, usual spending and how each score is worked out.
     private func healthCard(_ h: Insights.Health) -> some View {
         let items: [(HealthMetric, Double?)] = HealthMetric.allCases.map { ($0, $0.value(h)) }
         return TileButton { opened = .health } content: {

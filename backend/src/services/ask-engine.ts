@@ -22,8 +22,8 @@ export interface AskData {
   budget(userId: string): Promise<{ month: string; totalLimit: number; totalSpent: number; left: number; categories: { category: string; limit: number; spent: number }[] }>;
   spending(userId: string, a: SpendingArgs): Promise<{ from: string; to: string; total: number; transactionCount: number; topMerchants: { name: string; total: number; count: number }[]; byCategory: { category: string; total: number }[]; filters: { category: string | null; merchant: string | null } }>;
   income(userId: string): Promise<{ monthlyIncome: number; source: string; confidence: string; sources: { name: string; monthly: number; frequency: string }[]; usualMonthlySpending: number }>;
-  health(userId: string): Promise<{ savingsRate: number | null; emergencyFundMonths: number | null; creditUtilization: number | null; debtPaymentRatio: number | null; monthlyIncome: number; usualMonthlySpending: number; monthsOfData: number }>;
-  investments(userId: string): Promise<{ totalInvested: number; investmentAccounts: { name: string; balance: number; institution: string | null }[]; allocation: { label: string; amount: number; percent: number }[]; notes: { title: string; detail: string }[]; savingsRate: number | null }>;
+  health(userId: string): Promise<{ emergencyFundMonths: number | null; creditUtilization: number | null; debtPaymentRatio: number | null; monthlyIncome: number; usualMonthlySpending: number; monthsOfData: number }>;
+  investments(userId: string): Promise<{ totalInvested: number; investmentAccounts: { name: string; balance: number; institution: string | null }[]; allocation: { label: string; amount: number; percent: number }[]; notes: { title: string; detail: string }[] }>;
   netWorthWindow(userId: string, from: string, to: string): Promise<{ startDate: string; endDate: string; start: number; end: number; snapshots: number } | null>;
   currentBudgetAmount(userId: string, category: string): Promise<number>;
   createProposal(userId: string, payload: Proposal): Promise<string>;
@@ -152,12 +152,11 @@ export const TOOLS = [
   }),
   tool({
     name: "get_health_metrics",
-    description: "Savings rate, emergency fund (months of spending in cash), credit utilization and debt-payment ratio. Null means not enough data.",
+    description: "Emergency fund (months of spending in cash), credit utilization and debt-payment ratio. Null means not enough data.",
     schema: z.object({}),
     async run(_a, { userId, data }) {
       const h = await data.health(userId);
       const facts: Fact[] = [];
-      if (h.savingsRate != null) facts.push({ label: "Savings rate", value: pct(h.savingsRate) });
       if (h.emergencyFundMonths != null) facts.push({ label: "Emergency fund", value: `${h.emergencyFundMonths} months` });
       if (h.creditUtilization != null) facts.push({ label: "Credit use", value: pct(h.creditUtilization) });
       if (h.debtPaymentRatio != null) facts.push({ label: "Debt payments", value: pct(h.debtPaymentRatio) });
@@ -171,7 +170,6 @@ export const TOOLS = [
     async run(_a, { userId, data }) {
       const r = await data.investments(userId);
       const facts: Fact[] = [{ label: "Invested", value: money(r.totalInvested) }];
-      if (r.savingsRate != null) facts.push({ label: "Savings rate", value: pct(r.savingsRate) });
       return { result: r, facts };
     },
   }),

@@ -84,20 +84,3 @@ describe("rulePick names", () => {
     expect(rulePick(acct("e", "Emergency Fund", "savings", 5000))).toMatchObject({ emergency: true, confident: true });
   });
 });
-
-import { savingsSummary } from "../src/services/emergency-fund.js";
-
-describe("savingsSummary", () => {
-  const monthly = { essentials: 1000, usual: 3000, budget: 2500 };
-  it("follows the emergency fund's yardstick by default", () => {
-    const r = savingsSummary({ monthly: 4000, source: "detected" }, monthly, "essentials", null);
-    expect(r).toMatchObject({ basis: "essentials", followsFund: true, spending: 1000, leftOver: 3000, rate: 0.75 });
-  });
-  it("uses its own yardstick once you pick one", () => {
-    const r = savingsSummary({ monthly: 4000, source: "manual" }, monthly, "essentials", "usual");
-    expect(r).toMatchObject({ basis: "usual", followsFund: false, rate: 0.25 });
-  });
-  it("has no rate without income", () => {
-    expect(savingsSummary({ monthly: 0, source: "none" }, monthly, "usual", null).rate).toBeNull();
-  });
-});
